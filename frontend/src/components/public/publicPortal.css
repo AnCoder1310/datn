@@ -7,8 +7,8 @@
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #F8FAFC;
-  color: #0F172A;
+  background: var(--color-gray-50);
+  color: var(--color-text-primary);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -17,10 +17,10 @@
   position: sticky;
   top: 0;
   z-index: 50;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgb(var(--color-white-rgb) / 0.92);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid #E2E8F0;
+  border-bottom: 1px solid var(--color-border);
   padding: 12px 24px;
 }
 
@@ -49,13 +49,13 @@
   font-size: 13.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: #0F172A;
+  color: var(--color-primary);
 }
 
 .vf-portal-brand small {
   display: block;
   font-size: 11.5px;
-  color: #64748B;
+  color: var(--color-text-muted);
   font-weight: 400;
 }
 
@@ -65,9 +65,9 @@
   gap: 8px;
   padding: 7px 14px;
   border-radius: 999px;
-  border: 1px solid #CBD5E1;
-  background: #FFFFFF;
-  color: #334155;
+  border: 1px solid var(--color-primary-border);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
@@ -75,9 +75,9 @@
 }
 
 .vf-portal-btn-back:hover {
-  background: #F1F5F9;
-  color: #0F172A;
-  border-color: #94A3B8;
+  background: var(--color-selection);
+  color: var(--color-primary);
+  border-color: var(--color-gray-500);
 }
 
 /* CONTAINER */
@@ -99,19 +99,19 @@
 
 /* VEHICLE SHOWCASE CARD */
 .vf-vehicle-selector-card {
-  background: #FFFFFF;
-  border: 1px solid #E2E8F0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 20px;
   padding: 28px;
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 4px 20px rgb(var(--color-shadow-rgb) / 0.03);
 }
 
 .vf-vehicle-badge {
   display: inline-block;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #F1F5F9;
-  color: #475569;
+  background: var(--color-gray-50);
+  color: var(--color-text-secondary);
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
@@ -122,7 +122,7 @@
 .vf-vehicle-title {
   font-size: 26px;
   font-weight: 800;
-  color: #0F172A;
+  color: var(--color-text-primary);
   margin: 0 0 6px;
   letter-spacing: -0.02em;
 }
@@ -130,7 +130,7 @@
 .vf-vehicle-price-tag {
   font-size: 17px;
   font-weight: 700;
-  color: #0284C7;
+  color: var(--color-text-muted);
   margin-bottom: 20px;
 }
 
@@ -140,18 +140,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(180deg, #F8FAFC 0%, #FFFFFF 100%);
+  background: var(--color-surface);
   border-radius: 14px;
   margin-bottom: 24px;
   overflow: hidden;
-  border: 1px solid #F1F5F9;
+  border: 1px solid var(--color-border);
 }
 
 .vf-portal-car-img {
   max-width: 90%;
   max-height: 90%;
   object-fit: contain;
-  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.1));
+  filter: drop-shadow(0 14px 24px rgb(var(--color-shadow-rgb) / 0.1));
   transition: transform 0.3s ease;
 }
 
@@ -166,8 +166,8 @@
   gap: 12px;
   margin-bottom: 24px;
   padding: 14px 16px;
-  background: #F8FAFC;
-  border: 1px solid #E2E8F0;
+  background: var(--color-gray-50);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
 }
 
@@ -175,13 +175,13 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #0284C7;
+  color: var(--color-text-muted);
 }
 
 .vf-spec-item small {
   display: block;
   font-size: 10.5px;
-  color: #64748B;
+  color: var(--color-text-muted);
   text-transform: uppercase;
   font-weight: 500;
 }
@@ -189,7 +189,7 @@
 .vf-spec-item strong {
   display: block;
   font-size: 13px;
-  color: #0F172A;
+  color: var(--color-text-primary);
   font-weight: 700;
 }
 
@@ -203,7 +203,7 @@
 .vf-choose-lbl {
   font-size: 12px;
   font-weight: 600;
-  color: #475569;
+  color: var(--color-text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -217,9 +217,9 @@
 .vf-portal-model-pill {
   padding: 7px 16px;
   border-radius: 999px;
-  border: 1px solid #E2E8F0;
-  background: #FFFFFF;
-  color: #334155;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -227,47 +227,48 @@
 }
 
 .vf-portal-model-pill:hover {
-  border-color: #94A3B8;
-  background: #F8FAFC;
+  border-color: var(--color-gray-500);
+  background: var(--color-selection);
 }
 
 .vf-portal-model-pill.is-active {
-  background: #0F172A;
-  color: #FFFFFF;
-  border-color: #0F172A;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.15);
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  border-color: var(--color-primary);
+  box-shadow: 0 2px 8px rgb(var(--color-shadow-rgb) / 0.15);
 }
 
 /* FORM CARD */
 .vf-form-card {
-  background: #FFFFFF;
-  border: 1px solid #E2E8F0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 20px;
   padding: 30px;
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 4px 20px rgb(var(--color-shadow-rgb) / 0.03);
 }
 
 .vf-form-card-header h2 {
   font-size: 20px;
   font-weight: 700;
-  color: #0F172A;
+  color: var(--color-text-primary);
   margin: 0 0 4px;
 }
 
 .vf-form-card-header p {
   font-size: 13px;
-  color: #64748B;
+  color: var(--color-text-muted);
   margin: 0 0 22px;
 }
 
 .vf-portal-error-banner {
   padding: 10px 14px;
-  background: #FEF2F2;
-  border: 1px solid #FECACA;
-  color: #DC2626;
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
   font-size: 12.5px;
   border-radius: 8px;
   margin-bottom: 16px;
+  border-color: var(--color-danger-border);
 }
 
 .vf-booking-form {
@@ -288,11 +289,11 @@
   gap: 6px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #334155;
+  color: var(--color-text-secondary);
 }
 
 .vf-req {
-  color: #EF4444;
+  color: var(--color-danger);
 }
 
 .vf-form-group input,
@@ -302,9 +303,9 @@
   padding: 10px 14px;
   font-size: 13.5px;
   border-radius: 10px;
-  border: 1px solid #CBD5E1;
-  background: #FFFFFF;
-  color: #0F172A;
+  border: 1px solid var(--color-primary-border);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
   font-family: inherit;
   outline: none;
   transition: all 0.15s ease;
@@ -314,15 +315,15 @@
 .vf-form-group input:focus,
 .vf-form-group select:focus,
 .vf-form-group textarea:focus {
-  border-color: #0284C7;
-  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+  border-color: var(--color-focus);
+  box-shadow: 0 0 0 3px rgb(var(--color-shadow-rgb) / 0.15);
 }
 
 .vf-portal-submit-btn {
   margin-top: 8px;
   padding: 13px 20px;
-  background: #0284C7;
-  color: #FFFFFF;
+  background: var(--color-gray-500);
+  color: var(--color-text-inverse);
   border: none;
   border-radius: 10px;
   font-size: 13.5px;
@@ -333,23 +334,22 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
+  box-shadow: 0 4px 12px rgb(var(--color-shadow-rgb) / 0.25);
   transition: all 0.15s ease;
 }
 
 .vf-portal-submit-btn:hover:not(:disabled) {
-  background: #0369A1;
+  background: var(--color-gray-600);
   transform: translateY(-1px);
 }
 
 .vf-portal-submit-btn:disabled {
-  opacity: 0.6;
   cursor: not-allowed;
 }
 
 .vf-form-disclaimer {
   font-size: 11.5px;
-  color: #94A3B8;
+  color: var(--color-text-muted);
   text-align: center;
   margin: 6px 0 0;
   line-height: 1.4;
@@ -359,19 +359,19 @@
 .vf-portal-success-card {
   max-width: 600px;
   margin: 40px auto;
-  background: #FFFFFF;
-  border: 1px solid #E2E8F0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 20px;
   padding: 36px 32px;
   text-align: center;
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 10px 30px rgb(var(--color-shadow-rgb) / 0.05);
 }
 
 .vf-success-icon-wrap {
   width: 68px;
   height: 68px;
   border-radius: 50%;
-  background: #ECFDF5;
+  background: var(--color-success-bg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -379,26 +379,26 @@
 }
 
 .vf-success-icon {
-  color: #10B981;
+  color: var(--color-success);
 }
 
 .vf-portal-success-card h2 {
   font-size: 22px;
   font-weight: 700;
-  color: #0F172A;
+  color: var(--color-text-primary);
   margin: 0 0 8px;
 }
 
 .vf-success-desc {
   font-size: 13.5px;
-  color: #64748B;
+  color: var(--color-text-muted);
   line-height: 1.5;
   margin: 0 0 24px;
 }
 
 .vf-success-summary-box {
-  background: #F8FAFC;
-  border: 1px solid #E2E8F0;
+  background: var(--color-gray-50);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 16px 20px;
   text-align: left;
@@ -416,15 +416,15 @@
 }
 
 .vf-summary-row span {
-  color: #64748B;
+  color: var(--color-text-muted);
 }
 
 .vf-summary-row strong {
-  color: #0F172A;
+  color: var(--color-text-primary);
 }
 
 .vf-accent-text {
-  color: #0284C7 !important;
+  color: var(--color-text-muted) !important;
 }
 
 .vf-success-actions {
@@ -435,8 +435,8 @@
 
 .vf-btn-view-crm {
   padding: 12px 20px;
-  background: #0F172A;
-  color: #FFFFFF;
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
   border: none;
   border-radius: 10px;
   font-size: 13.5px;
@@ -450,13 +450,13 @@
 }
 
 .vf-btn-view-crm:hover {
-  background: #1E293B;
+  background: var(--color-primary-hover);
 }
 
 .vf-btn-register-more {
   padding: 10px 16px;
   background: transparent;
-  color: #64748B;
+  color: var(--color-text-muted);
   border: 1px solid transparent;
   border-radius: 10px;
   font-size: 12.5px;
@@ -464,8 +464,8 @@
 }
 
 .vf-btn-register-more:hover {
-  color: #0F172A;
-  background: #F1F5F9;
+  color: var(--color-primary);
+  background: var(--color-selection);
 }
 
 /* RESPONSIVE */

@@ -29,7 +29,7 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = 640 }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'rgba(0, 0, 0, 0.45)',
+        backgroundColor: 'rgb(var(--color-shadow-rgb) / 0.45)',
                 padding: 16,
       }}
       onClick={onClose}
@@ -41,7 +41,7 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = 640 }) {
           maxHeight: '90vh',
           backgroundColor: 'var(--color-white)',
           borderRadius: 16,
-          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.2)',
+          boxShadow: '0 20px 50px rgb(var(--color-shadow-rgb) / 0.2)',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',

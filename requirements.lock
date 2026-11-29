@@ -371,6 +371,8 @@ referencing==0.37.0
     #   jsonschema-specifications
 regex==2026.9.29
     # via tiktoken
+redis==6.4.0
+    # via -r requirements.txt
 requests==2.34.2
     # via
     #   google-api-core

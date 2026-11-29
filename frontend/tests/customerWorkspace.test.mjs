@@ -89,6 +89,18 @@ test('attention requires a customer awaiting reply or an important overdue task,
   assert.equal(filterCustomers([withTasks], 'tuan vf 6', 'all').length, 1);
 });
 
+test('the inbox defaults to newest message and uses a fresh list update ahead of cached thread details', () => {
+  const waiting = toWorkspaceCustomer({ ...item, last_message_at: '2026-11-28T08:45:00+07:00', last_sender_role: 'customer' });
+  const updated = toWorkspaceCustomer({
+    ...item, conversation_id: 'conv-2', last_message_at: '2026-11-28T10:23:00+07:00',
+    last_message: 'Tin vừa gửi', last_sender_role: 'sales',
+  }, { messages: [{ id: 'old', sent_at: '2026-11-28T08:00:00+07:00', sender_role: 'customer', content: 'Tin cũ' }] });
+
+  assert.equal(updated.preview, 'Tin vừa gửi');
+  assert.equal(updated.lastMessageRole, 'sales');
+  assert.deepEqual(filterCustomers([waiting, updated]).map(customer => customer.id), ['conv-2', 'conv-1']);
+});
+
 test('pagination keeps old source IDs, computes freshness from the server cursor and merges without duplicates', () => {
   const customer = toWorkspaceCustomer(item, { message_total: 80, last_message_seq: 80, next_before_seq: 51,
     messages: [{ id: 'm80', seq: 80 }], profile: { facts: [{ field: 'usage_purpose', source_message_ids: ['m1'] }] },
@@ -168,4 +180,16 @@ test('reply suggestions require a customer turn and ignore old template drafts',
   const answered = { ...waiting, last_human_sender_role: 'customer', messages: [customerMessage, salesMessage, systemMessage] };
   assert.equal(toWorkspaceCustomer(item, answered, currentDraft).canSuggestReply, false);
   assert.equal(toWorkspaceCustomer(item, answered, currentDraft).draftStale, true);
+});
+
+
+test('customer timeline merges saved notes, chat and tasks by actual event time', () => {
+  const customer = toWorkspaceCustomer(item, {
+    activities: [{ id: 'note', kind: 'note', text: 'Ưu tiên buổi chiều', occurred_at: '2026-11-26T03:00:00Z' }],
+    messages: [{ id: 'chat', sent_at: '2026-11-26T02:00:00Z', sender_role: 'customer', content: 'Quan tâm VF 6' }],
+    tasks: [{ id: 'task', created_at: '2026-11-26T02:30:00Z', title: 'Gọi lại', item_type: 'task', source_message_ids: ['chat'] }],
+  });
+  assert.deepEqual(customer.events.map((event) => event.id), ['note', 'task', 'chat']);
+  assert.equal(customer.events[0].text, 'Ghi chú nội bộ · Ưu tiên buổi chiều');
+  assert.equal(customer.events[1].sourceMessageId, 'chat');
 });

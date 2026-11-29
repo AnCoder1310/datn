@@ -1,5 +1,5 @@
 import './customerWorkspace.css';
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Clock } from "lucide-react";
 import { salesCopilotApi } from "../../../api/salesCopilotApi";
 import { DetailDialog } from "./WorkspacePrimitives";
@@ -13,21 +13,23 @@ export function CreateTaskDialog({ customer, customers = [], onClose, onCreate }
   );
 }
 
-export function TaskEditor({ task, customer, customers = [], onSave, onCancel }) {
+export function TaskEditor({ task, customer, customers = [], onSave, onCancel, fromRecommendation = false }) {
   const initialKind = task?.item_type || "task";
   const defaultWindow = defaultTaskWindow(initialKind);
   const [title, setTitle] = useState(task?.title || "");
   const [priority, setPriority] = useState(task?.priority === "urgent" ? "high" : task?.priority || "medium");
-  const [start, setStart] = useState(() => localInput(task?.starts_at) || defaultWindow.start);
-  const [end, setEnd] = useState(() => localInput(task?.ends_at) || defaultWindow.end);
+  const [start, setStart] = useState(() => localInput(task?.starts_at) || (fromRecommendation ? "" : defaultWindow.start));
+  const [end, setEnd] = useState(() => localInput(task?.ends_at) || (fromRecommendation ? "" : defaultWindow.end));
   const [kind, setKind] = useState(initialKind);
   const [location, setLocation] = useState(task?.location || "");
   const [description, setDescription] = useState(task?.description || "");
   const [customerId, setCustomerId] = useState(task?.customer_id || customer?.customerId || "");
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
   const [error, setError] = useState("");
   const [overlaps, setOverlaps] = useState([]);
   const [conflictError, setConflictError] = useState("");
+  const [alternatives, setAlternatives] = useState([]);
   const [confirmOverlap, setConfirmOverlap] = useState(false);
 
   useEffect(() => {
@@ -36,24 +38,27 @@ export function TaskEditor({ task, customer, customers = [], onSave, onCancel })
       if (!start || !end || end <= start) {
         setOverlaps([]);
         setConflictError("");
+        setAlternatives([]);
         return;
       }
-      salesCopilotApi
-        .getTaskOverlaps({
+      const params = {
           starts_at: toUTC(start),
           ends_at: toUTC(end),
           ...(task?.id ? { exclude_id: task.id } : {}),
-        })
+      };
+      (kind === "appointment" ? salesCopilotApi.checkAppointmentSlot(params) : salesCopilotApi.getTaskOverlaps(params))
         .then((items) => {
           if (!cancelled) {
-            setOverlaps(items);
+            setOverlaps(items || []);
             setConflictError("");
+            setAlternatives([]);
           }
         })
-        .catch(() => {
+        .catch((failure) => {
           if (!cancelled) {
             setOverlaps([]);
-            setConflictError("Chưa kiểm tra được lịch trùng. Bạn vẫn có thể lưu.");
+            setConflictError(failure.code === "appointment_conflict" ? failure.message : "Máy chủ sẽ kiểm tra lại khi lưu.");
+            setAlternatives(failure.detail?.alternatives || []);
           }
         });
     }, 250);
@@ -64,7 +69,7 @@ export function TaskEditor({ task, customer, customers = [], onSave, onCancel })
   }, [start, end, task?.id, kind]);
 
   async function doSave(forceOverlap = false) {
-    if (busy || !title.trim()) return;
+    if (saving.current || !title.trim()) return;
     if (!start || !end || end <= start) {
       setError("Cần chọn giờ bắt đầu và kết thúc hợp lệ để hiển thị trên thời khóa biểu.");
       return;
@@ -73,15 +78,17 @@ export function TaskEditor({ task, customer, customers = [], onSave, onCancel })
       setError("Lịch hẹn cần địa điểm cụ thể.");
       return;
     }
-    if (overlaps.length > 0 && !forceOverlap && !confirmOverlap) {
+    if (kind !== "appointment" && overlaps.length > 0 && !forceOverlap) {
       setConfirmOverlap(true);
       return;
     }
+    saving.current = true;
     setBusy(true);
     setError("");
     try {
       await onSave({
         title: title.trim(),
+        ...(fromRecommendation ? { confirm_overlap: forceOverlap } : {}),
         priority,
         location: location.trim(),
         description: description.trim(),
@@ -93,6 +100,8 @@ export function TaskEditor({ task, customer, customers = [], onSave, onCancel })
       });
     } catch (failure) {
       setError(typeof failure.message === "string" ? failure.message : "Chưa lưu được công việc.");
+      setAlternatives(failure.detail?.alternatives || []);
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -109,6 +118,7 @@ export function TaskEditor({ task, customer, customers = [], onSave, onCancel })
               id="task-kind-select"
               className="sw-form-select"
               value={kind}
+              disabled={fromRecommendation}
               onChange={(event) => {
                 setKind(event.target.value);
                 setConfirmOverlap(false);
@@ -291,6 +301,15 @@ export function TaskEditor({ task, customer, customers = [], onSave, onCancel })
       )}
 
       {conflictError && <p className="sw-info-note" role="status">{conflictError}</p>}
+      {!!alternatives.length && <fieldset className="sw-form-group"><legend>Khung giờ thay thế</legend>
+        {alternatives.map(slot => <button key={slot.starts_at} type="button" disabled={busy} onClick={() => {
+          setStart(localInput(slot.starts_at));
+          setEnd(localInput(slot.ends_at));
+          setError("");
+          setConflictError("");
+          setAlternatives([]);
+        }}>{formatDateTime(slot.starts_at)}</button>)}
+      </fieldset>}
       {error && <p className="sw-stage-error" role="alert">{error}</p>}
 
       {!confirmOverlap && (
@@ -303,7 +322,7 @@ export function TaskEditor({ task, customer, customers = [], onSave, onCancel })
             className="sw-btn-modal-save"
             disabled={busy || !title.trim() || !start || !end || end <= start}
           >
-            {busy ? "Đang lưu…" : task?.status === "needs_review" ? "Duyệt và xếp lịch" : "Lưu công việc"}
+            {busy ? "Đang lưu…" : fromRecommendation ? "Xác nhận lịch hẹn" : task?.status === "needs_review" ? "Duyệt và xếp lịch" : "Lưu công việc"}
           </button>
         </div>
       )}

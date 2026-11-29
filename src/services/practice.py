@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 
 from src.agents.roleplay.contracts import RoleplayGraphContract, ScenarioContract
 from src.agents.roleplay.evaluator import EvaluationError, KnowledgeEvidence, RoleplayEvaluator
+from src.agents.roleplay.graph import RoleplaySessionConflictError
 from src.agents.roleplay.scenario_loader import ScenarioRepository, ScenarioSummary
 from src.agents.roleplay.state import (
     ConversationStage,
@@ -23,6 +24,7 @@ from src.agents.roleplay.state import (
     RoleplayState,
     TerminationStatus,
 )
+from src.agents.roleplay.voice_emotion import VoiceEmotion
 from src.models.evaluation import SessionEvaluationResult
 from src.roleplay_tracing import RoleplayTracing
 
@@ -59,6 +61,8 @@ def _evaluation_error_code(exc: Exception) -> str:
         return "missing_factual_source"
     if message.startswith("scores 2-3 require") or message.startswith("score 3 requires"):
         return "score_evidence_mismatch"
+    if message.startswith("rubric detail"):
+        return "rubric_detail_mismatch"
     return "other_validation_error"
 
 
@@ -137,15 +141,18 @@ class PracticeService:
     def delete_scenario(self, scenario_id: str) -> bool:
         return self._scenarios.delete_custom(scenario_id)
 
-    async def start_session(self, scenario_id: str, max_turns: int | None = None) -> PracticeSessionView:
-        session_id = self._session_id_factory()
+    async def start_session(
+        self, scenario_id: str, max_turns: int | None = None, *, session_id: str | None = None
+    ) -> PracticeSessionView:
+        session_id = session_id or self._session_id_factory()
         with self._trace("practice.start", session_id=session_id, scenario_id=scenario_id):
-            result = (
-                await self._graph.start(session_id, scenario_id, max_turns=max_turns)
-                if max_turns is not None
-                else await self._graph.start(session_id, scenario_id)
-            )
-            return PracticeSessionView.model_validate(result)
+            async with self._lock_for(session_id):
+                result = (
+                    await self._graph.start(session_id, scenario_id, max_turns=max_turns)
+                    if max_turns is not None
+                    else await self._graph.start(session_id, scenario_id)
+                )
+                return PracticeSessionView.model_validate(result)
 
     async def send_message(
         self,
@@ -166,6 +173,16 @@ class PracticeService:
     async def record_realtime(self, session_id: str, **changes) -> RoleplayState:
         async with self._lock_for(session_id):
             return await self._graph.record_realtime(session_id, **changes)
+
+    async def local_voice_turn(
+        self, session_id: str, call_id: str, transcript: str,
+    ) -> tuple[PracticeSessionView, VoiceEmotion]:
+        with tracing_context(enabled=False):
+            async with self._lock_for(session_id):
+                updated = await self._graph.local_voice_turn(session_id, call_id, transcript)
+                return PracticeSessionView.model_validate(updated.advisor_visible_context()), (
+                    updated.voice_emotion or VoiceEmotion()
+                )
 
     async def finish_session(
         self,
@@ -200,6 +217,8 @@ class PracticeService:
                     evidence = await self._knowledge_evidence.for_session(scenario, state)
                     stage = "judge_or_validation"
                     result = await self._evaluator.evaluate(scenario, state, evidence)
+            except RoleplaySessionConflictError:
+                raise
             except Exception as exc:
                 logger.warning(
                     "practice_evaluation_failed session_id=%s stage=%s error_type=%s cause_type=%s root_cause_type=%s validation_code=%s claim_count=%d evidence_count=%d",

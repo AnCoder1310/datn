@@ -1,4 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { ClipboardList, RefreshCw } from 'lucide-react';
+import { ManagerPageHeading } from './ManagerPageHeading';
+import { useLiveEvent } from '../../realtime/useLiveEvent';
+import { useRef, useState } from 'react';
+import { DataTable } from '../common/DataTable';
+import { useLoad } from '../../hooks/useLoad';
 import { managerApi } from '../../api/managerApi';
 import { practiceApi } from '../../api/practiceApi';
 import { AlertCircleIcon } from '../common/Icons';
@@ -6,67 +11,47 @@ import { AlertCircleIcon } from '../common/Icons';
 const STATUS = { assigned: 'Đã giao', in_progress: 'Đang luyện', completed: 'Hoàn thành' };
 
 function todayLocalDate() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const options = { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' };
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en', options).formatToParts(new Date())
+    .map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 export function ManagerAssignmentsView({ onNavigateTab }) {
-  const [assignments, setAssignments] = useState([]);
-  const [advisors, setAdvisors] = useState([]);
-  const [scenarios, setScenarios] = useState([]);
-  const [status, setStatus] = useState('loading');
+  const load = useLoad(() => Promise.all([managerApi.getAssignments(), managerApi.getAdvisors(), practiceApi.getScenarios()]),
+    'admin-assignments', 'Không thể tải bài được giao.');
+  const [assignments, advisors, scenarios] = load.data || [[], [], []];
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [success, setSuccess] = useState('');
+  const pending = useRef(false);
   const [form, setForm] = useState({ title: '', advisor_id: '', scenario_id: '', due_date: '' });
 
-  const load = useCallback(async () => {
-    setStatus('loading');
-    setError('');
-    try {
-      const [assignmentList, advisorList, scenarioList] = await Promise.all([
-        managerApi.getAssignments(), managerApi.getAdvisors(), practiceApi.getScenarios(),
-      ]);
-      setAssignments(assignmentList);
-      setAdvisors(advisorList);
-      setScenarios(scenarioList);
-      setStatus('ready');
-    } catch (cause) {
-      setError(cause.message || 'Không thể tải bài được giao.');
-      setStatus('error');
+  useLiveEvent(({ event_type, payload }) => {
+    if (event_type === 'live.ready' || (event_type === 'manager.changed' && ['practice', 'assignment', 'account'].includes(payload.state))) {
+      load.reload();
     }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([managerApi.getAssignments(), managerApi.getAdvisors(), practiceApi.getScenarios()])
-      .then(([assignmentList, advisorList, scenarioList]) => {
-        if (!active) return;
-        setAssignments(assignmentList);
-        setAdvisors(advisorList);
-        setScenarios(scenarioList);
-        setStatus('ready');
-      }).catch((cause) => {
-        if (!active) return;
-        setError(cause.message || 'Không thể tải bài được giao.');
-        setStatus('error');
-      });
-    return () => { active = false; };
-  }, []);
+  });
 
   const submit = async (event) => {
     event.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
     setSaving(true);
+    setSuccess('');
     setError('');
     try {
-      const created = await managerApi.createAssignment({
+      await managerApi.createAssignment({
         title: form.title.trim(), advisor_id: form.advisor_id,
         scenario_id: form.scenario_id, due_date: form.due_date || null,
       });
-      setAssignments((current) => [created, ...current]);
+      load.reload();
+      setSuccess('Đã giao bài luyện tập.');
       setForm({ title: '', advisor_id: '', scenario_id: '', due_date: '' });
     } catch (cause) {
       setError(cause.message || 'Không thể giao bài. Vui lòng thử lại.');
     } finally {
+      pending.current = false;
       setSaving(false);
     }
   };
@@ -75,25 +60,22 @@ export function ManagerAssignmentsView({ onNavigateTab }) {
   const scenarioNames = Object.fromEntries(scenarios.map((item) => [item.scenario_id, item.title]));
 
   return (
-    <section className="card-white" style={{ padding: 28 }}>
-      <div className="manager-assignment-header">
-        <div>
-          <h1>Giao bài luyện tập</h1>
-          <p>Mỗi bài gắn với một Advisor và một kịch bản Practice thật.</p>
-        </div>
-        <button type="button" className="btn-outline" onClick={load} disabled={status === 'loading'}>
-          Làm mới
+    <section className="manager-assignment-page">
+      <ManagerPageHeading icon={ClipboardList} title="Giao bài luyện tập"
+        description="Giao kịch bản luyện tập và theo dõi tiến độ của tư vấn viên.">
+        <button type="button" className="md-btn md-btn--outline" onClick={load.reload} disabled={load.status === 'loading'}>
+          <RefreshCw size={15} aria-hidden="true" /> Làm mới
         </button>
-      </div>
+      </ManagerPageHeading>
 
-      {status === 'loading' && <p role="status">Đang tải bài luyện tập…</p>}
-      {error && (
+      {load.status === 'loading' && <p role="status">Đang tải bài luyện tập…</p>}
+      {(error || load.error) && (
         <p role="alert" style={{ color: 'var(--color-text-primary)', marginBottom: 16 }}>
-          {error} {status === 'error' && <button type="button" className="btn-outline" style={{ marginLeft: 8 }} onClick={load}>Thử lại</button>}
+          {error || load.error} {load.status === 'error' && <button type="button" className="btn-outline" style={{ marginLeft: 8 }} onClick={load.reload}>Thử lại</button>}
         </p>
       )}
 
-      {status === 'ready' && (
+      {load.status === 'ready' && (
         <>
           {advisors.length === 0 && (
             <div className="manager-banner-warning">
@@ -110,14 +92,16 @@ export function ManagerAssignmentsView({ onNavigateTab }) {
             </div>
           )}
 
-          <form onSubmit={submit} className="manager-assignment-form-card">
+          <form onSubmit={submit} className="manager-assignment-form-card md-panel">
+            <h2 className="md-panel-title">Giao bài mới</h2>
             <div className="manager-assignment-grid">
               <div className="form-group">
-                <label className="form-label">Tiêu đề bài tập</label>
-                <input
+                <label className="form-label" htmlFor="assignment-title">Tiêu đề bài tập</label>
+                <input id="assignment-title"
                   className="form-input"
                   required
                   maxLength={200}
+                  disabled={saving}
                   value={form.title}
                   onChange={(event) => setForm({ ...form, title: event.target.value })}
                   placeholder="Ví dụ: Tư vấn VF 5 cho khách chạy dịch vụ"
@@ -125,13 +109,13 @@ export function ManagerAssignmentsView({ onNavigateTab }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Tư vấn viên</label>
-                <select
+                <label className="form-label" htmlFor="assignment-advisor">Tư vấn viên</label>
+                <select id="assignment-advisor"
                   className="form-select"
                   required
                   value={form.advisor_id}
                   onChange={(event) => setForm({ ...form, advisor_id: event.target.value })}
-                  disabled={advisors.length === 0}
+                  disabled={saving || advisors.length === 0}
                 >
                   <option value="">{advisors.length === 0 ? 'Chưa có Advisor' : 'Chọn tư vấn viên'}</option>
                   {advisors.map((item) => (
@@ -143,10 +127,11 @@ export function ManagerAssignmentsView({ onNavigateTab }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Kịch bản</label>
-                <select
+                <label className="form-label" htmlFor="assignment-scenario">Kịch bản</label>
+                <select id="assignment-scenario"
                   className="form-select"
                   required
+                  disabled={saving}
                   value={form.scenario_id}
                   onChange={(event) => setForm({ ...form, scenario_id: event.target.value })}
                 >
@@ -160,16 +145,19 @@ export function ManagerAssignmentsView({ onNavigateTab }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Hạn hoàn thành</label>
-                <input
+                <label className="form-label" htmlFor="assignment-due">Hạn hoàn thành</label>
+                <input id="assignment-due"
                   type="date"
                   className="form-input"
                   min={todayLocalDate()}
+                  disabled={saving}
                   value={form.due_date}
                   onChange={(event) => setForm({ ...form, due_date: event.target.value })}
                 />
               </div>
 
+            </div>
+            <div className="manager-form-actions">
               <button
                 type="submit"
                 className="btn-primary manager-assignment-submit-btn"
@@ -180,37 +168,27 @@ export function ManagerAssignmentsView({ onNavigateTab }) {
             </div>
           </form>
 
-          <h3 className="manager-assignment-list-title">
-            Danh sách bài đã giao ({assignments.length})
-          </h3>
-
-          {assignments.length === 0 ? (
-            <div className="card-white" style={{ padding: 32, textAlign: 'center', color: 'var(--muted)', border: '1px dashed var(--border)' }}>
-              Chưa có bài nào được giao. Chọn Advisor và kịch bản ở trên để giao bài đầu tiên.
-            </div>
-          ) : (
-            <div style={{ display: 'grid', gap: 12 }}>
-              {assignments.map((item) => (
-                <article key={item.assignment_id} className="manager-assignment-card-item">
-                  <div>
-                    <strong style={{ fontSize: '1rem', color: 'var(--primary)' }}>{item.title}</strong>
-                    <p style={{ margin: '4px 0 6px', color: 'var(--secondary)', fontSize: '0.88rem' }}>
-                      {advisorNames[item.advisor_id] || item.advisor_id} · {scenarioNames[item.scenario_id] || item.scenario_id}
-                    </p>
-                    <small style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>
-                      Hạn: {item.due_date || 'Không đặt'}
-                      {item.session_id && ` · Phiên: ${item.session_id}`}
-                    </small>
-                  </div>
-                  <div>
-                    <span className={`status-badge-${item.status}`}>
-                      {STATUS[item.status] || item.status}
-                    </span>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
+          {success && <p role="status" className="admin-success">{success}</p>}
+          <section className="md-panel manager-directory" aria-labelledby="assignment-list-title">
+            <h2 id="assignment-list-title" className="md-panel-title">Danh sách bài đã giao</h2>
+            <DataTable id="assignments" title="Bài đã giao" rowKey={row => row.assignment_id} rows={assignments}
+              searchLabel="Tìm tên bài, tư vấn viên hoặc kịch bản…" empty="Chưa có bài nào được giao."
+              columns={[
+                { id: 'title', label: 'Bài luyện', required: true, sortable: true, value: item => item.title },
+                { id: 'advisor', label: 'Tư vấn viên', sortable: true, value: item => advisorNames[item.advisor_id] || item.advisor_id },
+                { id: 'scenario', label: 'Kịch bản', value: item => scenarioNames[item.scenario_id] || item.scenario_id },
+                { id: 'due', label: 'Hạn hoàn thành', sortable: true, value: item => item.due_date },
+                { id: 'status', label: 'Trạng thái', value: item => STATUS[item.status] || item.status,
+                  render: item => <span className={`ui-status-badge${STATUS[item.status] ? ` status-badge-${item.status}` : ''}`}>{STATUS[item.status] || item.status}</span> },
+                { id: 'session', label: 'Mã phiên', hidden: true, value: item => item.session_id },
+              ]}
+              filters={[
+                { id: 'status', label: 'Tất cả trạng thái', value: item => item.status,
+                  options: Object.entries(STATUS).map(([value, label]) => ({ value, label })) },
+                { id: 'advisor', label: 'Tất cả tư vấn viên', value: item => item.advisor_id,
+                  options: Object.entries(advisorNames).map(([value, label]) => ({ value, label })) },
+              ]} />
+          </section>
         </>
       )}
     </section>

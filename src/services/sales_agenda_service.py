@@ -68,7 +68,7 @@ class SalesAgendaService:
             self.repo.customers, self.repo.customers.c.id == self.tasks.c.customer_id,
         ).outerjoin(details, details.c.task_id == self.tasks.c.id).where(self._scope(advisor_id))
 
-    def create(self, advisor_id, values, *, conversation_id=None, connection=None):
+    def create(self, advisor_id, values, *, conversation_id=None, connection=None, task_type=None):
         values = dict(values)
         values.setdefault("description", "")
         appointment = values.get("item_type") == "appointment"
@@ -78,24 +78,39 @@ class SalesAgendaService:
             raise ValueError("Lịch hẹn cần địa điểm.")
         for key in ("starts_at", "ends_at"):
             values[key] = values[key].astimezone(UTC) if values.get(key) else None
+        if values.get("due_at"):
+            values["due_at"] = aware(values["due_at"]).astimezone(UTC)
         customer_id = values.pop("customer_id", None)
-        if conversation_id:
-            conversation = self.repo.owned_conversation(conversation_id, advisor_id, connection=connection)
-            customer_id = conversation["customer_id"]
-        elif customer_id:
-            customer = self.repo.get_customer(customer_id)
-            if not customer or customer["advisor_id"] != advisor_id:
-                raise LookupError(customer_id)
-            conversation_id = self.repo.get_or_create_conversation(customer_id)
         source_ids = values.pop("source_message_ids", None) or []
-        task_type = "ai_follow_up" if source_ids else "manual_follow_up"
-        task = FollowupTask(id=uuid4().hex, owner_sales_id=advisor_id,
-                            customer_id=customer_id, conversation_id=conversation_id,
-                            task_type=task_type, source_message_ids=source_ids,
-                            created_at=datetime.now(UTC), **values)
-        with nullcontext(connection) if connection is not None else self.repo.engine.begin() as conn:
+        task_type = task_type or ("ai_follow_up" if source_ids else "manual_follow_up")
+        with self.repo.appointment_write(), (nullcontext(connection) if connection is not None else self.repo.engine.begin()) as conn:
+            if connection is None:
+                self.repo.lock_schedule(conn, advisor_id)
+            if conversation_id:
+                conversation = self.repo.owned_conversation(conversation_id, advisor_id, connection=conn)
+                customer_id = conversation["customer_id"]
+            elif customer_id:
+                customers = self.repo.customers.c
+                if not conn.scalar(select(customers.id).where(customers.id == customer_id, customers.advisor_id == advisor_id)):
+                    raise LookupError(customer_id)
+                conversation_id = self.repo.get_or_create_conversation(customer_id, connection=conn)
+            if source_ids:
+                messages = self.repo.messages.c
+                owned_ids = set(conn.scalars(select(messages.id).where(
+                    messages.conversation_id == conversation_id, messages.id.in_(source_ids),
+                )))
+                if owned_ids != set(source_ids):
+                    raise ValueError("Tin nguồn không thuộc hội thoại này hoặc đã bị xóa.")
+            if appointment and values.get("status", "pending") in ACTIVE:
+                self.repo.ensure_appointment_slot(conn, advisor_id, values["starts_at"], values["ends_at"])
+            task = FollowupTask(id=uuid4().hex, owner_sales_id=advisor_id,
+                                customer_id=customer_id, conversation_id=conversation_id,
+                                task_type=task_type, source_message_ids=source_ids,
+                                created_at=datetime.now(UTC), **values)
             self.repo.save_tasks([task], connection=conn)
             conn.execute(insert(self.repo.intelligence_tables["activity_details"]).values(task_id=task.id, location=location))
+            self.repo.emit_agenda(conn, advisor_id, task.id, customer_id=customer_id,
+                                  appointment=appointment, state="created")
             return self.get(advisor_id, task.id, connection=conn)
 
     def get(self, advisor_id, task_id, *, connection=None):
@@ -105,39 +120,67 @@ class SalesAgendaService:
             raise LookupError(task_id)
         return task_payload(row)
 
-    def edit(self, advisor_id, task_id, changes):
-        """Keep existing customer-workspace permissions; personal entries require their owner."""
+    def edit(self, advisor_id, task_id, changes, *, appointment_only=False, connection=None):
         t, c = self.tasks.c, self.repo.customers.c
-        permitted = or_(c.advisor_id == advisor_id, and_(t.customer_id.is_(None), t.owner_sales_id == advisor_id))
-        with self.repo.engine.begin() as conn:
+        changes = dict(changes)
+        with self.repo.appointment_write(), (nullcontext(connection) if connection is not None else self.repo.engine.begin()) as conn:
+            if connection is None:
+                self.repo.lock_schedule(conn, advisor_id)
             # Lock only the task; PostgreSQL cannot lock the nullable side of an outer join.
             row = conn.execute(select(self.tasks).where(t.id == task_id).with_for_update()).mappings().first()
             allowed = conn.execute(select(t.id).outerjoin(self.repo.customers, c.id == t.customer_id)
-                                   .where(t.id == task_id, permitted)).first() if row else None
-            if not allowed:
+                                   .where(t.id == task_id, self._scope(advisor_id))).first() if row else None
+            if not allowed or (appointment_only and row["item_type"] != "appointment"):
                 raise LookupError(task_id)
+            if row["item_type"] == "appointment" and (
+                row["status"] == "cancelled" or (appointment_only and row["status"] not in ACTIVE)
+            ):
+                if not changes or changes == {"status": row["status"]}:
+                    return self.get(advisor_id, task_id, connection=conn)
+                raise ValueError("Lịch hẹn đã kết thúc hoặc đã hủy.")
             start = changes.get("starts_at", aware(row["starts_at"]))
             end = changes.get("ends_at", aware(row["ends_at"]))
             appointment = changes.get("item_type", row["item_type"]) == "appointment" and changes.get("status", row["status"]) != "cancelled"
-            validate_interval(start, end, required=appointment)
+            # An advisor can close a legacy appointment without supplying missing scheduling details.
+            completing_only = changes == {"status": "completed"} and row["status"] in (*ACTIVE, "completed")
+            requires_appointment_details = appointment and not completing_only
+            if changes.get("status") != "cancelled" or {"starts_at", "ends_at"}.intersection(changes):
+                validate_interval(start, end, required=requires_appointment_details)
+            if appointment and changes.get("status", row["status"]) in ACTIVE:
+                self.repo.ensure_appointment_slot(conn, advisor_id, start, end, exclude_id=task_id)
             details = self.repo.intelligence_tables["activity_details"]
             location = changes.pop("location", None)
             if location is not None:
                 location = location.strip()
             old_location = conn.execute(select(details.c.location).where(details.c.task_id == task_id)).scalar()
-            if appointment and not (location if location is not None else old_location):
+            if requires_appointment_details and not (location if location is not None else old_location):
                 raise ValueError("Lịch hẹn cần địa điểm.")
-            if location is not None:
-                conn.execute(delete(details).where(details.c.task_id == task_id))
-                conn.execute(insert(details).values(task_id=task_id, location=location))
             for key in ("starts_at", "ends_at"):
                 if key in changes and changes[key]:
                     changes[key] = changes[key].astimezone(UTC)
+            if changes.get("due_at"):
+                changes["due_at"] = aware(changes["due_at"]).astimezone(UTC)
             if "title" in changes:
                 changes["title"] = changes["title"].strip()
+            changes = {
+                key: value for key, value in changes.items()
+                if value != (aware(row[key]) if key in ("starts_at", "ends_at", "due_at") else row[key])
+            }
+            location_changed = location is not None and location != (old_location or "")
+            if not changes and not location_changed:
+                return self.get(advisor_id, task_id, connection=conn)
+            if location_changed:
+                conn.execute(delete(details).where(details.c.task_id == task_id))
+                conn.execute(insert(details).values(task_id=task_id, location=location))
             if "status" in changes:
                 changes["completed_at"] = datetime.now(UTC) if changes["status"] == "completed" else None
-            conn.execute(update(self.tasks).where(t.id == task_id).values(**changes))
+            if changes:
+                conn.execute(update(self.tasks).where(t.id == task_id).values(**changes))
+                if row["item_type"] == "appointment" and (
+                    changes.get("status", row["status"]) not in ACTIVE
+                    or {"starts_at", "ends_at", "item_type"}.intersection(changes)
+                ):
+                    self.repo.release_booking_holds(conn, task_id)
             if changes.get("status") == "completed" and row["status"] != "completed" and row["customer_id"]:
                 # A completion is a sales attestation, never inferred from elapsed time.
                 milestones = self.repo.intelligence_tables["milestones"]
@@ -150,7 +193,10 @@ class SalesAgendaService:
                     customer_id=row["customer_id"], activity_id=task_id, actor_id=advisor_id, created_at=datetime.now(UTC),
                     payload_json=json.dumps({"event_type": "activity_completed", "action": row["title"], "revoked": True, "confirmed_by": "sales"})))
             result = dict(row) | changes
-        return task_payload(result)
+            self.repo.emit_agenda(conn, advisor_id, task_id, customer_id=row["customer_id"],
+                                  appointment=result["item_type"] == "appointment",
+                                  state="cancelled" if result["status"] == "cancelled" else "updated")
+            return self.get(advisor_id, task_id, connection=conn)
 
     def overlaps(self, advisor_id, starts_at, ends_at, exclude_id=None):
         validate_interval(starts_at, ends_at, required=True)
@@ -162,6 +208,47 @@ class SalesAgendaService:
             query = query.where(t.id != exclude_id)
         with self.repo.engine.connect() as conn:
             return [task_payload(row) for row in conn.execute(query.order_by(t.starts_at).limit(10)).mappings()]
+
+    def check_appointment(self, advisor_id, starts_at, ends_at, exclude_id=None):
+        validate_interval(starts_at, ends_at, required=True)
+        with self.repo.engine.connect() as conn:
+            self.repo.ensure_appointment_slot(conn, advisor_id, starts_at, ends_at, exclude_id=exclude_id)
+
+    def manager_attention(self, limit=25, *, page=1, search="", advisor_id=None, sort=None, ascending=False):
+        t, c = self.tasks.c, self.repo.customers.c
+        deadline = func.coalesce(t.ends_at, t.due_at)
+        overdue = deadline <= datetime.now(UTC)
+        test_drive = (t.item_type == "task") & t.dedupe_key.like("public-test-drive:%")
+        work = (
+            select(t.customer_id,
+                   func.sum(case((overdue, 1), else_=0)).label("overdue"),
+                   func.sum(case((test_drive, 1), else_=0)).label("pending_test_drives"),
+                   func.min(case((overdue, deadline))).label("oldest_deadline"),
+                   func.min(t.created_at).label("queued_at"))
+            .where(t.status.in_(ACTIVE), t.customer_id.is_not(None), or_(overdue, test_drive))
+            .group_by(t.customer_id)
+            .subquery()
+        )
+        query = select(c.id.label("customer_id"), c.name, c.advisor_id, c.location,
+                       work.c.overdue, work.c.pending_test_drives).join(work, c.id == work.c.customer_id)
+        queue = self.repo.assignment_queue
+        query = query.where(~select(queue.c.customer_id).where(queue.c.customer_id == c.id).exists())
+        if advisor_id:
+            query = query.where(c.advisor_id == advisor_id)
+        if search.strip():
+            term = search.strip()
+            query = query.where(or_(c.name.icontains(term, autoescape=True), c.location.icontains(term, autoescape=True)))
+        ordering = [work.c.oldest_deadline.asc().nulls_last(), work.c.queued_at, c.id]
+        selected = {"overdue": work.c.overdue, "drives": work.c.pending_test_drives}.get(sort)
+        if selected is not None:
+            ordering.insert(0, selected.asc() if ascending else selected.desc())
+        with self.repo.engine.connect() as conn:
+            count = conn.scalar(select(func.count()).select_from(query.subquery()))
+            page = max(1, min(page, (count + limit - 1) // limit))
+            rows = conn.execute(query.order_by(*ordering).offset((page - 1) * limit).limit(limit)).mappings()
+            queue_total = conn.scalar(select(func.count()).select_from(queue))
+            return {"items": [dict(row) for row in rows], "has_more": page * limit < count,
+                    "total_items": count, "page": page, "assignment_queue_total": queue_total}
 
     def calendar(self, advisor_id, week_start: date):
         monday = week_start - timedelta(days=week_start.weekday())
@@ -263,7 +350,7 @@ class SalesAgendaService:
         upcoming = and_(active, t.starts_at >= now, t.starts_at < until)
         unscheduled = and_(active, or_(t.starts_at.is_(None), t.ends_at.is_(None)))
         filters = {"today": today_match, "upcoming": upcoming,
-                   "stale": and_(active, t.ends_at <= now), "unscheduled": unscheduled,
+                   "stale": and_(active, func.coalesce(t.ends_at, t.due_at) <= now), "unscheduled": unscheduled,
                    "review": t.status == "needs_review", "completed": t.status == "completed"}
         selected = filters[work_filter]
         with self.repo.engine.connect() as conn:
@@ -289,6 +376,13 @@ class SalesAgendaService:
             work = [task_payload(row) for row in conn.execute(base.where(selected).order_by(
                 order, t.starts_at, priorities, t.created_at, t.id).offset((work_page - 1) * 10).limit(10)).mappings()]
             upcoming_items = [task_payload(row) for row in conn.execute(base.where(active, t.starts_at >= now).order_by(t.starts_at, t.id).limit(5)).mappings()]
+            appointment = t.item_type == "appointment"
+            today_appointments = [task_payload(row) for row in conn.execute(
+                base.where(today_match, appointment).order_by(t.starts_at, t.id).limit(10)
+            ).mappings()]
+            upcoming_appointments = [task_payload(row) for row in conn.execute(
+                base.where(active, appointment, t.starts_at >= tomorrow).order_by(t.starts_at, t.id).limit(5)
+            ).mappings()]
             unscheduled_items = [task_payload(row) for row in conn.execute(base.where(unscheduled).order_by(priorities, t.created_at, t.id).limit(5)).mappings()]
             m = self.repo.messages.c
             local_day = (func.date(func.timezone(TIMEZONE, m.sent_at)) if conn.dialect.name == "postgresql"
@@ -546,6 +640,8 @@ class SalesAgendaService:
             },
             "work_items": {"items": work, "total": counts["filtered"], "page": work_page, "page_size": 10, "filter": work_filter},
             "upcoming_events": upcoming_items,
+            "today_appointments": today_appointments,
+            "upcoming_appointments": upcoming_appointments,
             "unscheduled": {"total": counts["unscheduled"], "items": unscheduled_items},
             "waiting_customers": waiting,
             "customer_intelligence": intelligence[:5],

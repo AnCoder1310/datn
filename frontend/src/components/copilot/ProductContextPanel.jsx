@@ -283,14 +283,14 @@ export function ProductContextPanel({
                   key={insight.insight_id || idx}
                   style={{
                     padding: '12px 14px',
-                    backgroundColor: isPolicy ? 'var(--color-white)' : '#FFFFFF',
+                    backgroundColor: isPolicy ? 'var(--color-primary-soft)' : 'var(--color-surface)',
                     border: `1px solid ${isPolicy ? 'var(--color-aqua-primary)' : 'var(--color-border)'}`,
                     borderLeft: `4px solid var(--color-aqua-primary)`,
                     borderRadius: 8,
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 8,
-                    boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
+                    boxShadow: '0 1px 2px rgb(var(--color-shadow-rgb) / 0.03)',
                   }}
                 >
                   {/* Category & Model Tags */}
@@ -302,7 +302,7 @@ export function ProductContextPanel({
                           borderRadius: 4,
                           fontSize: '0.66rem',
                           fontWeight: 700,
-                          backgroundColor: isPolicy ? 'var(--color-white)' : '#FFFFFF',
+                          backgroundColor: isPolicy ? 'var(--color-primary-soft)' : 'var(--color-surface)',
                           color: 'var(--color-text-primary)',
                         }}
                       >
@@ -561,8 +561,8 @@ export function ProductContextPanel({
                       style={{
                         padding: '10px 8px',
                         borderRadius: 8,
-                        border: isSelected ? '2px solid var(--color-aqua-primary)' : '1px solid #E8E8ED',
-                        backgroundColor: isSelected ? 'var(--color-white)' : '#FFFFFF',
+                        border: isSelected ? '2px solid var(--color-aqua-primary)' : '1px solid var(--color-border)',
+                        backgroundColor: isSelected ? 'var(--color-selection)' : 'var(--color-surface)',
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'center',

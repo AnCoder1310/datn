@@ -23,6 +23,9 @@ def test_public_booking_links_real_input_to_message_and_follow_up(repo):
     task, = repo.list_tasks_for_customer(customer_id)
     assert task["conversation_id"] == result["conversation_id"]
     assert task["location"] == "Showroom VinFast"
+    assert task["item_type"] == "task"
+    assert task["starts_at"] is None and task["ends_at"] is None
+    assert task["source_message_ids"] == [repo.list_messages(result["conversation_id"])[0].id]
     notification, = repo.list_notifications("advisor-demo")
     assert notification.payload["conversation_id"] == result["conversation_id"]
 
@@ -79,3 +82,69 @@ def test_public_booking_http_reports_validation_and_storage_failure(repo, monkey
     payload = {"name": "Khách kiểm thử", "phone": "0900000000"}
     assert client.post(endpoint, json=payload).status_code == 503
     assert repo.list_customers_for_advisor("advisor-demo") == []
+
+
+def test_signed_in_rebooking_adds_request_to_existing_customer_without_replacing_crm_profile(repo):
+    first = _record_test_drive(repo, PublicTestDriveRequest(name="Khách", phone="0900000000"), auth_user_id="customer-1")
+    payload = PublicTestDriveRequest(name="Tên khác", phone="0900000000", model="VF 6")
+    second = _record_test_drive(repo, payload, auth_user_id="customer-1", advisor_id="new-routing-result")
+    retry = _record_test_drive(repo, payload, auth_user_id="customer-1")
+    assert first["customer_id"] == second["customer_id"] == retry["customer_id"]
+    assert first["conversation_id"] == second["conversation_id"] == retry["conversation_id"]
+    assert len(repo.list_tasks_for_customer(first["customer_id"])) == 2
+    assert repo.get_customer(first["customer_id"])["name"] == "Khách"
+    assert repo.get_customer(first["customer_id"])["advisor_id"] == "advisor-demo"
+    assert repo.get_customer_snapshot(first["customer_id"])["interested_models"] == ["VF 7"]
+    anonymous = _record_test_drive(repo, payload)
+    assert anonymous["customer_id"] != first["customer_id"]
+
+
+def test_anonymous_http_response_hides_crm_ids(repo):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.sales_copilot import router
+
+    app = FastAPI()
+    app.state.sales_copilot_repository = repo
+    app.include_router(router)
+    payload = {"name": "Khách", "phone": "0900000000"}
+    with TestClient(app) as client:
+        for _ in range(2):
+            response = client.post("/sales-copilot/public/test-drive", json=payload)
+            assert response.status_code == 201
+            assert response.json()["customer_id"] is None
+            assert response.json()["conversation_id"] is None
+    assert len(repo.list_customers_for_advisor("advisor-demo")) == 1
+
+
+def test_public_request_routes_to_qualified_advisor_in_selected_showroom(repo):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.sales_copilot import router
+
+    repo.ensure_schema()
+    with repo.engine.begin() as connection:
+        connection.execute(repo.showrooms.insert().values(
+            id="showroom-b", name="VinFast Sunrise", address="25 Sunrise", created_at=datetime.now(UTC)))
+        connection.execute(repo.advisor_showrooms.insert().values(advisor_id="advisor-b", showroom_id="showroom-b"))
+
+    async def active_advisors():
+        return [SimpleNamespace(user_id="advisor-a"), SimpleNamespace(user_id="advisor-b")]
+
+    app = FastAPI()
+    app.state.sales_copilot_repository = repo
+    app.state.public_lead_advisor_id = "advisor-a"
+    app.state.auth_service = SimpleNamespace(active_advisors=active_advisors)
+    app.include_router(router)
+    with TestClient(app) as client:
+        payload = {"name": "Khách", "phone": "0900000000", "location": "Tên nhập từ trình duyệt"}
+        assert client.post("/sales-copilot/public/test-drive", json=payload | {"showroom_id": "unknown"}).status_code == 422
+        assert client.post("/sales-copilot/public/test-drive", json=payload | {"showroom_id": "showroom-b"}).status_code == 201
+    assert not repo.list_customers_for_advisor("advisor-a")
+    customer, = repo.list_customers_for_advisor("advisor-b")
+    assert customer.location == "VinFast Sunrise"

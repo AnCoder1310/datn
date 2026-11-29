@@ -1,249 +1,166 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, BookOpen, CircleAlert, Eye, EyeOff, LoaderCircle, LockKeyhole, MessagesSquare, Sparkles, UserRound, X } from 'lucide-react';
+import { version } from '../../../package.json';
+import './loginView.css';
 
-const DEMO_ACCOUNTS = import.meta.env.DEV ? [
-  { role: 'advisor', label: 'Tư vấn viên', username: 'advisor.demo', password: 'DemoAdvisor123!' },
-  { role: 'manager', label: 'Quản lý', username: 'manager.demo', password: 'DemoManager123!' },
-] : [];
+const benefits = [
+  [Sparkles, 'Gợi ý kịch bản tư vấn'],
+  [BookOpen, 'Tra cứu thông số xe tức thì'],
+  [MessagesSquare, 'Luyện tập với khách hàng ảo'],
+];
 
-function Icon({ name, size = 16, strokeWidth = 1.8 }) {
-  const paths = {
-    mail: (
-      <>
-        <rect x="3" y="5" width="18" height="14" rx="2" />
-        <path d="M3 7l9 6 9-6" />
-      </>
-    ),
-    lock: (
-      <>
-        <rect x="4" y="11" width="16" height="10" rx="2" />
-        <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-      </>
-    ),
-    arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
-    chevron: <path d="M9 6l6 6-6 6" />,
-    advisor: (
-      <>
-        <circle cx="12" cy="8" r="4" />
-        <path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" />
-      </>
-    ),
-    manager: (
-      <>
-        <circle cx="9" cy="8" r="3.5" />
-        <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" />
-        <path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2.2.6 3.5 2.4 3.5 5.5" />
-      </>
-    ),
-    lookup: (
-      <>
-        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4" />
-        <path d="M14 3l5 5v3" />
-        <path d="M14 3v5h5" />
-        <circle cx="16" cy="17" r="3" />
-        <path d="M21 22l-3-3" />
-      </>
-    ),
-    practice: (
-      <>
-        <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-        <path d="M8 8h8M8 12h5" />
-      </>
-    ),
-    evaluate: (
-      <>
-        <rect x="4" y="11" width="4" height="9" rx="1" />
-        <rect x="10" y="4" width="4" height="16" rx="1" />
-        <rect x="16" y="8" width="4" height="12" rx="1" />
-      </>
-    ),
-  };
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={strokeWidth}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {paths[name]}
-    </svg>
-  );
+const info = {
+  support: {
+    title: 'Hỗ trợ đăng nhập',
+    text: 'Nếu bạn không thể đăng nhập hoặc cần cấp lại mật khẩu, hãy liên hệ quản trị viên VinFast AI Sales phụ trách tài khoản của bạn.',
+  },
+  privacy: {
+    title: 'Bảo mật đăng nhập',
+    text: 'Trình duyệt dùng cookie phiên để duy trì đăng nhập. Khi chọn Ghi nhớ đăng nhập, cookie có thể được giữ sau khi đóng trình duyệt, trong thời hạn phiên. Hãy đăng xuất sau khi dùng thiết bị chung.',
+  },
+};
+
+function loginMessage(error, registering) {
+  if (error.status === 401 || error.status === 403) return 'Tên đăng nhập hoặc mật khẩu chưa đúng.';
+  if (error.status === 409 && registering) return 'Tên đăng nhập này đã được sử dụng.';
+  if (error.status === 422) return 'Vui lòng kiểm tra lại thông tin đã nhập.';
+  if (error.status === 429) return 'Có quá nhiều lần thử. Vui lòng đợi rồi thử lại.';
+  if (!error.status) return 'Không thể kết nối. Vui lòng kiểm tra mạng và thử lại.';
+  return registering ? 'Chưa thể tạo tài khoản. Vui lòng thử lại sau.' : 'Chưa thể đăng nhập. Vui lòng thử lại sau.';
 }
 
-export function LoginView({ onLogin }) {
+export function LoginView({ onLogin, onRegisterCustomer }) {
+  const [register, setRegister] = useState(false);
+  const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [topic, setTopic] = useState(null);
+  const pending = useRef(false);
+  const firstInput = useRef(null);
+  const dialog = useRef(null);
 
-  const selectAndLogin = async (demoUsername, demoPassword) => {
-    setUsername(demoUsername);
-    setPassword(demoPassword);
-    setError('');
-    setIsLoading(true);
-    try {
-      await onLogin(demoUsername, demoPassword);
-    } catch (loginError) {
-      setError(loginError.message || 'Đăng nhập thất bại. Vui lòng thử lại.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  useEffect(() => {
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) firstInput.current?.focus({ preventScroll: true });
+  }, [register]);
 
-  const submit = async (event) => {
+  useEffect(() => {
+    if (topic && !dialog.current.open) dialog.current.showModal();
+  }, [topic]);
+
+  async function submit(event) {
     event.preventDefault();
+    if (pending.current) return;
     setError('');
-    if (!username.trim() || !password) {
-      setError('Vui lòng nhập tên đăng nhập và mật khẩu.');
+    if (!username.trim() || !password || (register && (!displayName.trim() || password.length < 12))) {
+      setError(register ? 'Nhập họ tên, tên đăng nhập và mật khẩu từ 12 ký tự.' : 'Nhập tên đăng nhập và mật khẩu.');
       return;
     }
-    setIsLoading(true);
+    pending.current = true;
+    setLoading(true);
     try {
-      await onLogin(username.trim(), password);
-    } catch (loginError) {
-      setError(loginError.message || 'Đăng nhập thất bại. Vui lòng thử lại.');
+      if (register) await onRegisterCustomer(username.trim(), displayName.trim(), password);
+      else await onLogin(username.trim(), password, rememberMe);
+    } catch (cause) {
+      setError(loginMessage(cause, register));
     } finally {
-      setIsLoading(false);
+      pending.current = false;
+      setLoading(false);
     }
-  };
+  }
 
-  return (
-    <main className="login-shell">
-      {/* SHOWCASE PANEL */}
-      <section className="login-showcase" aria-label="Giới thiệu AI Sales Coach">
-        <img className="login-showcase-car" src="/login-car-showroom.jpg" alt="" />
+  function switchMode() {
+    setRegister(!register);
+    setError('');
+    setPassword('');
+    setVisible(false);
+  }
 
-        <div className="login-brand">
-          <span className="login-logo">
-            <img src="/vinfast-official-logo.png?v=silver" alt="VinFast" />
-          </span>
-          <div>
-            <div className="login-brand-title">AI Sales Coach &amp; Co-pilot</div>
-            <p>Nền tảng đào tạo và hỗ trợ tư vấn bán hàng ô tô điện</p>
-          </div>
+  return <main className="auth-entry">
+    <aside className="auth-entry-image" aria-label="VinFast AI Sales">
+      <img src="/login-suv-fog.png" alt="" fetchPriority="high" />
+      <div className="auth-entry-caption">
+        <h2>Trợ lý AI cho tư vấn viên</h2>
+        <ul>
+          {benefits.map(([Icon, label]) => <li key={label}><Icon size={18} aria-hidden="true" />{label}</li>)}
+        </ul>
+      </div>
+    </aside>
+    <section className="auth-entry-panel" aria-labelledby="auth-entry-title">
+      <div className="auth-entry-content">
+        <div className="auth-entry-brand">
+          <img src="/vinfast-official-logo.png?v=silver" alt="" width="46" height="40" />
+          <span>VinFast AI Sales</span>
         </div>
-
-        <h1 className="login-headline">Luyện tập tốt hơn.<br />Tư vấn tự tin hơn.</h1>
-
-        <div className="login-pitch">
-          <p>Mô phỏng hội thoại khách hàng, tra cứu thông tin có nguồn và đánh giá kỹ năng trong một hệ thống thống nhất.</p>
-          <div className="login-features">
-            <article>
-              <span className="login-feature-icon"><Icon name="lookup" size={24} strokeWidth={1.5} /></span>
-              <strong>Tra cứu<br />có nguồn</strong>
-            </article>
-            <article>
-              <span className="login-feature-icon"><Icon name="practice" size={24} strokeWidth={1.5} /></span>
-              <strong>Luyện tập<br />theo tình huống</strong>
-            </article>
-            <article>
-              <span className="login-feature-icon"><Icon name="evaluate" size={24} strokeWidth={1.5} /></span>
-              <strong>Đánh giá<br />kỹ năng</strong>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      {/* LOGIN FORM PANEL */}
-      <section className="login-panel">
-        <div className="login-form-wrap">
-          <div className="login-mobile-brand">
-            <span className="login-logo">
-              <img src="/vinfast-official-logo.png?v=silver" alt="VinFast" />
-            </span>
-            <strong>AI Sales Coach &amp; Co-pilot</strong>
-          </div>
-
-          <header>
-            <h2>Đăng nhập hệ thống</h2>
-            <p>Nền tảng hỗ trợ bán hàng và đào tạo thông minh VinFast</p>
-          </header>
-
-          {error && <div className="login-error" role="alert">{error}</div>}
-
-          {/* QUICK 1-CLICK DEMO CARDS */}
-          {DEMO_ACCOUNTS.length > 0 && <>
-          <div className="login-demo">
-            <div className="login-demo-header">
-              <h3>Dùng thử nhanh</h3>
-              <span>1-click đăng nhập ngay</span>
-            </div>
-            <div className="login-demo-cards">
-              {DEMO_ACCOUNTS.map((account) => {
-                const selected = username === account.username;
-                return (
-                  <button
-                    key={account.role}
-                    type="button"
-                    className={`login-demo-card ${account.role}${selected ? ' selected' : ''}`}
-                    onClick={() => selectAndLogin(account.username, account.password)}
-                    disabled={isLoading}
-                  >
-                    <span className="login-demo-card-heading">
-                      <strong><Icon name={account.role} />{account.label}</strong>
-                      <Icon name="arrow" size={14} strokeWidth={2} />
-                    </span>
-                    <span className="login-demo-card-details">
-                      <span>{account.username}</span>
-                    </span>
-                  </button>
-                );
-              })}
+        <header>
+          <h1 id="auth-entry-title">{register ? 'Tạo tài khoản' : 'Đăng nhập'}</h1>
+          <p>{register ? 'Tạo tài khoản khách hàng để theo dõi yêu cầu lái thử.' : 'Truy cập nền tảng tư vấn và đào tạo bán hàng VinFast.'}</p>
+        </header>
+        <form className="auth-entry-form" onSubmit={submit} aria-busy={loading} aria-describedby={error ? 'auth-entry-error' : undefined}>
+          {register && <div className="auth-field">
+            <label htmlFor="auth-entry-name">Họ và tên</label>
+            <input id="auth-entry-name" ref={firstInput} autoComplete="name" value={displayName} maxLength={200} required
+              placeholder="Nguyễn Văn An" onChange={event => setDisplayName(event.target.value)} disabled={loading} />
+          </div>}
+          <div className="auth-field">
+            <label htmlFor="auth-entry-username">Email hoặc tên đăng nhập</label>
+            <div className="auth-input"><UserRound aria-hidden="true" size={18} />
+              <input id="auth-entry-username" ref={!register ? firstInput : undefined} autoComplete="username" autoCapitalize="none" spellCheck={false}
+                placeholder="ten@vinfast.vn" value={username} maxLength={120}
+                onChange={event => setUsername(event.target.value)} disabled={loading} required />
             </div>
           </div>
-
-          <div className="login-divider" aria-hidden="true"><span>Hoặc đăng nhập mật khẩu</span></div>
-          </>}
-
-          <form onSubmit={submit} className="login-form">
-            <label>
-              <span>Email hoặc tên đăng nhập</span>
-              <span className="login-input-wrap">
-                <span className="login-field-icon"><Icon name="mail" /></span>
-                <input
-                  autoComplete="username"
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  placeholder="Tên đăng nhập"
-                  disabled={isLoading}
-                />
-              </span>
-            </label>
-
-            <label>
-              <span>Mật khẩu</span>
-              <span className="login-input-wrap">
-                <span className="login-field-icon"><Icon name="lock" /></span>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Nhập mật khẩu"
-                  disabled={isLoading}
-                />
-                <button
-                  className="login-password-toggle"
-                  type="button"
-                  onClick={() => setShowPassword((visible) => !visible)}
-                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                >
-                  {showPassword ? 'Ẩn' : 'Hiện'}
-                </button>
-              </span>
-            </label>
-
-            <button className="login-submit" type="submit" disabled={isLoading}>
-              {isLoading ? 'Đang đăng nhập…' : <>Đăng nhập <Icon name="arrow" strokeWidth={2} /></>}
-            </button>
-          </form>
+          <div className="auth-field">
+            <label htmlFor="auth-entry-password">Mật khẩu</label>
+            <div className="auth-input"><LockKeyhole aria-hidden="true" size={18} />
+              <input id="auth-entry-password" type={visible ? 'text' : 'password'} value={password}
+                autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 12 : undefined}
+                aria-describedby={register ? 'auth-entry-password-hint' : undefined}
+                placeholder="Nhập mật khẩu" maxLength={1024} required
+                onChange={event => setPassword(event.target.value)} disabled={loading} />
+              <button type="button" onClick={() => setVisible(!visible)} aria-pressed={visible} disabled={loading}
+                aria-controls="auth-entry-password" aria-label={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}>
+                {visible ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+              </button>
+            </div>
+            {register && <small id="auth-entry-password-hint">Từ 12 ký tự.</small>}
+          </div>
+          {!register && <label className="auth-remember">
+            <input type="checkbox" checked={rememberMe} onChange={event => setRememberMe(event.target.checked)} disabled={loading} />
+            Ghi nhớ đăng nhập
+          </label>}
+          <button className="auth-primary" type="submit" disabled={loading}>
+            {loading ? <><LoaderCircle className="auth-spinner" size={18} aria-hidden="true" />{register ? 'Đang tạo tài khoản…' : 'Đang đăng nhập…'}</>
+              : <>{register ? 'Tạo tài khoản' : 'Đăng nhập'}<ArrowRight className="auth-submit-arrow" size={18} aria-hidden="true" /></>}
+          </button>
+          <div className="auth-feedback">
+            {error && <p id="auth-entry-error" role="alert"><CircleAlert size={16} aria-hidden="true" />{error}</p>}
+          </div>
+        </form>
+        {onRegisterCustomer && <p className="auth-account">
+          {!register && 'Bạn là khách hàng? '}
+          <button className="auth-switch" type="button" disabled={loading} onClick={switchMode}>
+            {register ? 'Quay lại đăng nhập' : 'Đăng ký tại đây'}
+          </button>
+        </p>}
+      </div>
+      <footer className="auth-entry-footer">
+        <span>Phiên bản {version}</span>
+        <div>
+          <button type="button" onClick={() => setTopic('support')}>Hỗ trợ</button>
+          <button type="button" onClick={() => setTopic('privacy')}>Bảo mật đăng nhập</button>
         </div>
-      </section>
-    </main>
-  );
+      </footer>
+    </section>
+    <dialog ref={dialog} className="auth-info" aria-labelledby="auth-info-title" onClose={() => setTopic(null)}>
+      <header>
+        <h2 id="auth-info-title">{info[topic]?.title}</h2>
+        <button type="button" aria-label="Đóng" onClick={() => dialog.current.close()}><X size={20} aria-hidden="true" /></button>
+      </header>
+      <p>{info[topic]?.text}</p>
+    </dialog>
+  </main>;
 }

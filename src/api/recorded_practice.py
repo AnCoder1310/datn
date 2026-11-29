@@ -1,10 +1,12 @@
 """Auth-gated Practice history and manager-review routes."""
 
 from collections.abc import Awaitable, Callable
+from datetime import date
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.agents.roleplay.contracts import ScenarioContract
@@ -13,7 +15,7 @@ from src.agents.roleplay.graph import (
     RoleplaySessionConflictError,
     RoleplaySessionNotFoundError,
 )
-from src.agents.roleplay.scenario_loader import ScenarioSummary
+from src.agents.roleplay.scenario_loader import ScenarioNotFoundError, ScenarioSummary
 from src.agents.roleplay.state_reducer import StateTransitionError
 from src.api.practice import AdvisorMessageRequest, CreatePracticeSessionRequest
 from src.api.practice_errors import PracticeAPIError, PracticeRoute, session_conflict
@@ -21,12 +23,16 @@ from src.integrations.audit_repository import AuditLogListResponse
 from src.integrations.voice_usage import VoiceUsageSummary
 from src.models.auth import AuthenticatedUser
 from src.services.deal_diagnostic import DealDiagnosticResult
+from src.services.local_roleplay_call import LocalRoleplayCallService
+from src.services.local_voice_models import MAX_WAV_BYTES
 from src.services.practice import PracticeResultView, PracticeSessionView
 from src.services.practice_records import (
     AdvisorPerformance,
     AdvisorProgress,
     AssignmentRecord,
+    AssignmentConflictError,
     AttemptNotFoundError,
+    AttemptPage,
     AttemptSummary,
     CreateAssignmentInput,
     CreateTodoInput,
@@ -40,8 +46,9 @@ from src.services.practice_records import (
     UpdateTodoInput,
 )
 from src.services.realtime_roleplay import RealtimeError, RealtimeRoleplayService
-from src.services.recorded_practice import RecordedAttemptDetail, RecordedPracticeService
+from src.services.recorded_practice import RecordedAttemptDetail, RecordedPracticeService, TargetedSessionView
 from src.services.scenario_generator import GenerateScenarioRequest
+from src.services.targeted_training import TrainingFocusUnavailableError
 from src.services.voice import (
     MAX_AUDIO_BYTES,
     VoiceInputError,
@@ -54,6 +61,12 @@ IdentityDependency = Callable[..., Awaitable[AuthenticatedUser]]
 SessionId = Annotated[str, Path(min_length=1, max_length=120)]
 
 
+class TargetedTrainingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: UUID
+
+
 class CustomerSpeechRequest(BaseModel):
     message_id: str
     gender: Literal["female", "male"] = "female"
@@ -62,6 +75,11 @@ class CustomerSpeechRequest(BaseModel):
 class RealtimeOffer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     sdp: str = Field(min_length=20, max_length=48_000, pattern=r"^v=0[\r\n]")
+
+
+class LocalCallRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    transport: Literal["local"]
 
 
 RealtimeCallId = Annotated[str, Path(pattern=r"^[a-f0-9]{32}$")]
@@ -102,6 +120,19 @@ def create_recorded_practice_routers(
             )
         except RoleplayScenarioNotFoundError as exc:
             raise PracticeAPIError("session_not_found") from exc
+
+    @practice.post("/{session_id}/targeted", response_model=TargetedSessionView, status_code=status.HTTP_201_CREATED)
+    async def start_targeted(session_id: SessionId, request: TargetedTrainingRequest, identity: actor) -> TargetedSessionView:
+        require_role(identity, "advisor")
+        try:
+            return await service.start_targeted(session_id, identity.user_id, request.request_id)
+        except (AttemptNotFoundError, RoleplaySessionNotFoundError, RoleplayScenarioNotFoundError, ScenarioNotFoundError) as exc:
+            raise PracticeAPIError("session_not_found") from exc
+        except TrainingFocusUnavailableError as exc:
+            raise PracticeAPIError("validation_error", status_code=409,
+                                   detail="Phiên này chưa có kỹ năng đủ căn cứ để luyện lại.") from exc
+        except RoleplaySessionConflictError as exc:
+            raise session_conflict(exc) from exc
 
     @practice.get("/assignments", response_model=list[AssignmentRecord])
     async def advisor_assignments(identity: actor) -> list[AssignmentRecord]:
@@ -203,10 +234,16 @@ def create_recorded_practice_routers(
                 raise PracticeAPIError("session_not_found") from exc
 
         @practice.post("/{session_id}/realtime")
-        async def start_realtime(session_id: SessionId, payload: RealtimeOffer, identity: actor, response: Response):
+        async def start_realtime(
+            session_id: SessionId, payload: RealtimeOffer | LocalCallRequest, identity: actor, response: Response,
+        ):
             require_role(identity, "advisor")
             response.headers["Cache-Control"] = "no-store"
             try:
+                if isinstance(payload, LocalCallRequest):
+                    if not isinstance(realtime, LocalRoleplayCallService):
+                        raise PracticeAPIError("voice_not_configured")
+                    return await realtime.start(session_id, identity.user_id)
                 return await realtime.start(session_id, identity.user_id, payload.sdp)
             except (AttemptNotFoundError, RoleplaySessionNotFoundError) as exc:
                 raise PracticeAPIError("session_not_found") from exc
@@ -214,6 +251,40 @@ def create_recorded_practice_routers(
                 raise session_conflict(exc) from exc
             except RealtimeError as exc:
                 raise PracticeAPIError(exc.code, detail=str(exc)) from exc
+
+        if isinstance(realtime, LocalRoleplayCallService):
+            @practice.post("/{session_id}/realtime/{call_id}/turn")
+            async def local_call_turn(session_id: SessionId, call_id: RealtimeCallId, identity: actor, request: Request):
+                call = owned_call(session_id, call_id, identity)
+                if request.headers.get("content-type") != "audio/wav":
+                    raise PracticeAPIError("voice_invalid_audio")
+                audio = bytearray()
+                async for chunk in request.stream():
+                    if len(audio) + len(chunk) > MAX_WAV_BYTES:
+                        raise PracticeAPIError("voice_invalid_audio", status_code=413)
+                    audio.extend(chunk)
+                try:
+                    result = await realtime.turn(call, bytes(audio))
+                    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+                except RoleplaySessionConflictError as exc:
+                    raise session_conflict(exc) from exc
+                except RealtimeError as exc:
+                    raise PracticeAPIError(exc.code, detail=str(exc)) from exc
+
+            @practice.get("/{session_id}/realtime/{call_id}/speech/{speech_id}")
+            async def local_call_speech(
+                session_id: SessionId, call_id: RealtimeCallId, speech_id: RealtimeCallId, identity: actor,
+            ):
+                call = owned_call(session_id, call_id, identity)
+                try:
+                    speech = realtime.take_speech(call, speech_id)
+                except LookupError as exc:
+                    raise PracticeAPIError("session_not_found") from exc
+                return StreamingResponse(
+                    realtime.speech_stream(call, speech),
+                    media_type="audio/mpeg",
+                    headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
+                )
 
         @practice.get("/{session_id}/realtime/{call_id}/events")
         async def realtime_events(session_id: SessionId, call_id: RealtimeCallId, identity: actor):
@@ -291,6 +362,23 @@ def create_recorded_practice_routers(
     ) -> list[AttemptSummary]:
         require_role(identity, "manager")
         return await service.manager_history(advisor_id, scenario_id, limit, offset)
+
+    @manager.get("/attempts/page", response_model=AttemptPage)
+    async def manager_history_page(
+        identity: actor,
+        advisor_id: str | None = Query(None, min_length=1, max_length=120),
+        scenario_id: str | None = Query(None, min_length=1, max_length=120),
+        attempt_status: Literal["approved", "pending", "failed"] | None = Query(None, alias="status"),
+        q: str = Query("", max_length=120),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(10, ge=1, le=100),
+        order: Literal["asc", "desc"] = Query("desc"),
+    ):
+        require_role(identity, "manager")
+        return await service.manager_history_page(
+            advisor_id=advisor_id, scenario_id=scenario_id, status=attempt_status, search=q,
+            page=page, page_size=page_size, descending=order == "desc",
+        )
 
     @manager.get("/overview", response_model=TeamOverview)
     async def team_overview(identity: actor) -> TeamOverview:
@@ -381,25 +469,37 @@ def create_recorded_practice_routers(
         try:
             await service.delete_scenario(identity.user_id, scenario_id)
             return {"status": "deleted", "scenario_id": scenario_id}
-        except Exception as exc:
+        except AssignmentConflictError as exc:
+            raise PracticeAPIError("assignment_conflict", detail=str(exc)) from exc
+        except ScenarioNotFoundError as exc:
+            raise PracticeAPIError("validation_error", detail="Không tìm thấy kịch bản.") from exc
+        except ValueError as exc:
             raise PracticeAPIError("validation_error", detail=str(exc)) from exc
+        except OSError as exc:
+            raise PracticeAPIError("validation_error", detail="Không thể cập nhật kho kịch bản.") from exc
 
     @manager.get("/audit-logs", response_model=AuditLogListResponse)
     async def list_audit_logs(
         identity: actor,
         page: int = Query(1, ge=1),
         page_size: int = Query(50, ge=1, le=100, alias="pageSize"),
-        action: str | None = Query(None),
-        date_from: str | None = Query(None, alias="dateFrom"),
-        date_to: str | None = Query(None, alias="dateTo"),
+        action: str | None = Query(None, max_length=50),
+        q: str | None = Query(None, max_length=120),
+        order: Literal["asc", "desc"] = Query("desc"),
+        date_from: date | None = Query(None, alias="dateFrom"),
+        date_to: date | None = Query(None, alias="dateTo"),
     ) -> AuditLogListResponse:
         require_role(identity, "manager")
+        if date_from and date_to and date_from > date_to:
+            raise PracticeAPIError("validation_error", detail="Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.")
         return await service.list_audit_logs(
             page=page,
             page_size=page_size,
             action=action,
-            date_from=date_from,
-            date_to=date_to,
+            search=q,
+            descending=order == "desc",
+            date_from=date_from.isoformat() if date_from else None,
+            date_to=date_to.isoformat() if date_to else None,
         )
 
     @manager.patch("/reviews/{session_id}", response_model=ManagerReviewRecord)

@@ -18,8 +18,10 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
+import { salesCopilotApi } from '../../../api/salesCopilotApi';
 import { displayDateTime, timestamp } from './workspaceData';
 import { CustomerKnowledgeTool } from './CustomerKnowledgeTool';
+import { AppointmentRecommendations } from './AppointmentRecommendations';
 import { CustomerHistory } from './CustomerHistory';
 import { useWorkspaceClock } from './useCustomerWorkspace';
 
@@ -211,6 +213,7 @@ export function CustomerIntelligenceRail({
             </button>
           </div>
           {analysisError && <p className="sw-analysis-error" role="alert">{analysisError}</p>}
+          <AppointmentRecommendations customer={customer} onSourceClick={onSourceClick} />
 
           {/* =================================================================
               SECTION B: NEXT BEST ACTIONS (TASKS & APPOINTMENTS)
@@ -336,44 +339,50 @@ export function CustomerIntelligenceRail({
                     <strong className="sw-cell-val">{customer.budget || 'Chưa xác định'}</strong>
                   </div>
 
-                  {/* CELL 3: THANH TOÁN */}
-                  <div className="sw-overview-cell">
-                    <span className="sw-cell-label">Hình thức thanh toán</span>
-                    <strong className="sw-cell-val">
-                      {customer.payment}
-                      {customer.deposit && customer.deposit !== 'Chưa xác định' ? ` (Trả trước ${customer.deposit})` : ''}
-                    </strong>
-                  </div>
-
-                  {/* CELL 4: ĐIỀU KIỆN SẠC */}
-                  <div className="sw-overview-cell">
-                    <span className="sw-cell-label">Điều kiện sạc (EV)</span>
-                    <strong className="sw-cell-val is-ev">
-                      <BatteryCharging size={12} />
-                      {customer.chargingCondition}
-                    </strong>
-                  </div>
-
-                  {/* CELL 5: NHU CẦU DI CHUYỂN */}
-                  <div className="sw-overview-cell">
-                    <span className="sw-cell-label">Nhu cầu sử dụng</span>
-                    <strong className="sw-cell-val">{customer.usage}</strong>
-                  </div>
-
-                  {/* CELL 6: THỜI ĐIỂM MUA */}
-                  <div className="sw-overview-cell">
-                    <span className="sw-cell-label">Thời điểm nhận xe</span>
-                    <strong className="sw-cell-val">{customer.purchaseTimeline}</strong>
-                  </div>
-
-                  {/* CELL 7: XE SO SÁNH / ĐỐI THỦ */}
-                  <div className="sw-overview-cell sw-cell-full">
-                    <span className="sw-cell-label">Xe đang so sánh (Đối thủ)</span>
-                    <strong className="sw-cell-val">
-                      {customer.competitorModels?.length ? customer.competitorModels.join(', ') : 'Chưa có đối thủ so sánh'}
-                    </strong>
-                  </div>
                 </div>
+
+                <details className="sw-profile-detail">
+                  <summary>Chi tiết hồ sơ</summary>
+                  <div className="sw-overview-grid">
+                    {/* CELL 3: THANH TOÁN */}
+                    <div className="sw-overview-cell">
+                      <span className="sw-cell-label">Hình thức thanh toán</span>
+                      <strong className="sw-cell-val">
+                        {customer.payment}
+                        {customer.deposit && customer.deposit !== 'Chưa xác định' ? ` (Trả trước ${customer.deposit})` : ''}
+                      </strong>
+                    </div>
+
+                    {/* CELL 4: ĐIỀU KIỆN SẠC */}
+                    <div className="sw-overview-cell">
+                      <span className="sw-cell-label">Điều kiện sạc (EV)</span>
+                      <strong className="sw-cell-val is-ev">
+                        <BatteryCharging size={12} />
+                        {customer.chargingCondition}
+                      </strong>
+                    </div>
+
+                    {/* CELL 5: NHU CẦU DI CHUYỂN */}
+                    <div className="sw-overview-cell">
+                      <span className="sw-cell-label">Nhu cầu sử dụng</span>
+                      <strong className="sw-cell-val">{customer.usage}</strong>
+                    </div>
+
+                    {/* CELL 6: THỜI ĐIỂM MUA */}
+                    <div className="sw-overview-cell">
+                      <span className="sw-cell-label">Thời điểm nhận xe</span>
+                      <strong className="sw-cell-val">{customer.purchaseTimeline}</strong>
+                    </div>
+
+                    {/* CELL 7: XE SO SÁNH / ĐỐI THỦ */}
+                    <div className="sw-overview-cell sw-cell-full">
+                      <span className="sw-cell-label">Xe đang so sánh (Đối thủ)</span>
+                      <strong className="sw-cell-val">
+                        {customer.competitorModels?.length ? customer.competitorModels.join(', ') : 'Chưa có đối thủ so sánh'}
+                      </strong>
+                    </div>
+                  </div>
+                </details>
 
                 {/* FACTS & VERIFICATION CONTROLS */}
                 <details className="sw-facts-verify-wrap">
@@ -488,6 +497,7 @@ export function CustomerIntelligenceRail({
 
             {sectionsOpen.timeline && (
               <div className="sw-rail-section-body">
+                <CustomerNoteForm key={customer.id} conversationId={customer.id} />
                 {eventsList.length === 0 ? (
                   <p className="sw-rail-empty-text">Chưa có mốc chăm sóc nào được lưu.</p>
                 ) : (
@@ -529,5 +539,38 @@ export function CustomerIntelligenceRail({
         />
       )}
     </aside>
+  );
+}
+
+function CustomerNoteForm({ conversationId }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function save(event) {
+    event.preventDefault();
+    if (busy || !note.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await salesCopilotApi.addCustomerNote(conversationId, note);
+      setNote('');
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="sw-form-group" onSubmit={save}>
+      <label className="sw-form-label" htmlFor="customer-timeline-note">Ghi chú nội bộ</label>
+      <textarea className="sw-form-textarea" id="customer-timeline-note" rows={2} maxLength={2000}
+        value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} />
+      <button type="submit" className="sw-secondary-button" disabled={busy || !note.trim()}>
+        {busy ? 'Đang lưu…' : 'Lưu ghi chú'}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </form>
   );
 }

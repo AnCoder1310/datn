@@ -147,7 +147,7 @@ def test_detail_reuses_one_connection_and_preserves_all_sections(workspace):
         event.remove(repo.engine.pool, "checkin", checkin)
         event.remove(repo.engine, "before_cursor_execute", count)
     assert len(checkouts) == len(checkins) == 1
-    assert len(statements) == 4 and all(sql.lstrip().upper().startswith("SELECT") for sql in statements)
+    assert len(statements) == 5 and all(sql.lstrip().upper().startswith("SELECT") for sql in statements)
     assert detail.messages == expected_messages
     assert detail.profile["budget_vnd"] == 700_000_000
     assert detail.memory == expected_memory
@@ -377,3 +377,23 @@ def test_new_endpoints_cannot_cross_advisor_ownership(workspace):
     base = f"/api/v1/sales-copilot/conversations/{conversation}"
     assert client.get(base + "/messages").status_code == 404
     assert client.patch(base + "/profile-fact", json={"field": "usage_purpose", "value": "Không được sửa"}).status_code == 404
+
+
+def test_crm_timeline_audits_notes_and_stage_changes(workspace):
+    repo, _, client = workspace
+    customer_id, conversation_id = make_conversation(repo)
+    path = f"/api/v1/sales-copilot/conversations/{conversation_id}"
+    assert client.post(f"{path}/notes", json={"content": "  "}).status_code == 422
+    assert client.post(f"{path}/notes", json={"content": " Khách bận buổi sáng. "}).status_code == 204
+    assert client.patch(f"{path}/lead-stage", json={"stage": "qualified"}).status_code == 200
+    assert client.patch(f"{path}/lead-stage", json={"stage": "lost", "reason": "Khách đã chọn xe khác"}).status_code == 200
+    assert client.patch(f"{path}/lead-stage", json={"stage": None}).status_code == 422
+    assert client.patch(f"{path}/lead-stage", json={"stage": "won", "reason": "Nhập nhầm"}).status_code == 422
+    assert client.patch(f"{path}/lead-stage", json={"stage": "qualified", "reason": "Khách yêu cầu tư vấn lại"}).status_code == 200
+    events = client.get(path).json()["activities"]
+    assert [event["kind"] for event in events] == ["lead_stage", "lead_stage", "lead_stage", "note", "created"]
+    assert events[0]["actor_id"] == "workspace_advisor"
+    assert events[0]["previous_stage"] == "lost"
+    assert events[3]["text"] == "Khách bận buổi sáng."
+    repo.transfer_customer(customer_id, "workspace_advisor", "new-owner", actor_id="manager")
+    assert client.post(f"{path}/notes", json={"content": "Thử ghi sau bàn giao"}).status_code == 404

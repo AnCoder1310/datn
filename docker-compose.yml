@@ -22,6 +22,16 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   backend:
     build: .
     environment:
@@ -29,6 +39,8 @@ services:
       PORT: 8000
       DATABASE_URL: postgresql://${POSTGRES_USER:-p043}:${POSTGRES_PASSWORD:-p043_local_only}@postgres:5432/${POSTGRES_DB:-p043}
       VECTOR_STORE_TYPE: pgvector
+      LIVE_REDIS_URL: ${LIVE_REDIS_URL:-redis://redis:6379/0}
+      LIVE_REDIS_CHANNEL: ${LIVE_REDIS_CHANNEL:-ai-sale:live}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       OPENROUTER_MODEL_NAME: ${OPENROUTER_MODEL_NAME:-google/gemini-2.0-flash-001}
@@ -68,6 +80,8 @@ services:
       - index_manifests:/app/data/index_manifests
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     restart: unless-stopped
     healthcheck:

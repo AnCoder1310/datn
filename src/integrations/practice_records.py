@@ -21,6 +21,8 @@ from sqlalchemy import (
     Table,
     Text,
     create_engine,
+    or_,
+    func,
     insert,
     select,
     update,
@@ -35,14 +37,17 @@ from src.services.practice_records import (
     AdvisorPerformance,
     ApprovedScore,
     AssignmentConflictError,
+    AssignmentAudit,
     AssignmentRecord,
     AssignmentStatus,
     AttemptNotFoundError,
+    AttemptPage,
     AttemptSummary,
     CreateAssignmentInput,
     ManagerReviewDecision,
     ManagerReviewRecord,
     ManagerTodo,
+    ReviewAudit,
     ReviewConflictError,
     ScoredAttempt,
     SkillSummary,
@@ -50,9 +55,29 @@ from src.services.practice_records import (
     TodoNotFoundError,
     approved_evaluation,
 )
+from src.services.targeted_training import TrainingFocus
 
 
 class SQLPracticeRecordsRepository:
+    live_events = None
+    notifications = None
+
+    def notify_attempt(self, connection, session_id, state, *, advisor_id=None, manager=False):
+        if self.live_events is None:
+            return
+        if advisor_id is None:
+            advisor_id = connection.scalar(select(self._attempts.c.advisor_id)
+                                           .where(self._attempts.c.session_id == session_id))
+        if advisor_id:
+            self.live_events.append(connection, "practice.changed", "practice", session_id,
+                                    recipient=advisor_id, state=state)
+        if advisor_id and self.notifications is not None and state in {"evaluated", "reviewed"}:
+            self.notifications.create_notification(advisor_id, "roleplay_result",
+                "Phiên luyện tập đã có kết quả" if state == "evaluated" else "Bài luyện tập đã được duyệt",
+                "Mở Phòng luyện tập để xem chi tiết.", {"session_id": session_id}, connection=connection)
+        if manager:
+            self.live_events.append(connection, "manager.changed", "manager", role="manager", state="practice")
+
     def __init__(self, database_url: str, *, engine: Engine | None = None) -> None:
         self._engine = engine or create_engine(normalize_database_url(database_url), pool_pre_ping=True)
         metadata = MetaData()
@@ -66,6 +91,14 @@ class SQLPracticeRecordsRepository:
             Column("completed_at", DateTime(timezone=True)),
             Column("evaluation_status", String(20), nullable=False),
             Column("ai_draft_json", Text),
+        )
+        self._training_focus = Table(
+            "practice_training_focus",
+            metadata,
+            Column("session_id", String(120), ForeignKey("practice_attempts.session_id"), primary_key=True),
+            Column("source_session_id", String(120), ForeignKey("practice_attempts.session_id"), nullable=False),
+            Column("criterion", String(40), nullable=False),
+            Column("focus_json", Text, nullable=False),
         )
         self._reviews = Table(
             "practice_manager_reviews",
@@ -143,6 +176,37 @@ class SQLPracticeRecordsRepository:
                 connection.execute(
                     insert(self._assignment_sessions).values(session_id=session_id, assignment_id=assignment_id)
                 )
+            self.notify_attempt(connection, session_id, "started", advisor_id=advisor_id)
+
+    async def targeted_focus(self, session_id: str) -> TrainingFocus | None:
+        self._ensure_schema()
+        with self._engine.connect() as connection:
+            payload = connection.scalar(select(self._training_focus.c.focus_json)
+                                        .where(self._training_focus.c.session_id == session_id))
+        return TrainingFocus.model_validate_json(payload) if payload else None
+
+    async def register_targeted(
+        self, session_id: str, scenario_id: str, advisor_id: str, focus: TrainingFocus
+    ) -> TrainingFocus:
+        self._ensure_schema()
+        try:
+            with self._engine.begin() as connection:
+                connection.execute(insert(self._attempts).values(
+                    session_id=session_id, scenario_id=scenario_id, advisor_id=advisor_id,
+                    started_at=datetime.now(UTC), evaluation_status=EvaluationStatus.NOT_STARTED.value,
+                ))
+                connection.execute(insert(self._training_focus).values(
+                    session_id=session_id, source_session_id=focus.source_session_id,
+                    criterion=focus.criterion.criterion.value, focus_json=focus.model_dump_json(),
+                ))
+                self.notify_attempt(connection, session_id, "started", advisor_id=advisor_id)
+        except IntegrityError:
+            existing = await self.targeted_focus(session_id)
+            if existing is None or existing.source_session_id != focus.source_session_id:
+                raise
+            await self.owned_attempt(session_id, advisor_id)
+            return existing
+        return focus
 
     def _validate_assignment_in_connection(
         self, connection, assignment_id: str, advisor_id: str, scenario_id: str
@@ -173,7 +237,8 @@ class SQLPracticeRecordsRepository:
         with self._engine.connect() as connection:
             self._validate_assignment_in_connection(connection, assignment_id, advisor_id, scenario_id)
 
-    async def create_assignment(self, manager_id: str, payload: CreateAssignmentInput) -> AssignmentRecord:
+    async def create_assignment(self, manager_id: str, payload: CreateAssignmentInput, *,
+                                audit: AssignmentAudit | None = None) -> AssignmentRecord:
         self._ensure_schema()
         assignment_id = str(uuid4())
         created_at = datetime.now(UTC)
@@ -189,6 +254,14 @@ class SQLPracticeRecordsRepository:
                     created_at=created_at,
                 )
             )
+            if self.live_events is not None:
+                self.live_events.append(connection, "practice.changed", "practice", recipient=payload.advisor_id, state="assignment")
+                self.live_events.append(connection, "manager.changed", "manager", role="manager", state="assignment")
+                if self.notifications is not None:
+                    self.notifications.create_notification(payload.advisor_id, "assignment", "Bài luyện tập mới",
+                        "Mở Phòng luyện tập để xem bài được giao.", {"assignment_id": assignment_id}, connection=connection)
+            if audit is not None:
+                await audit(connection, assignment_id)
         return AssignmentRecord(
             **payload.model_dump(),
             assignment_id=assignment_id,
@@ -264,6 +337,8 @@ class SQLPracticeRecordsRepository:
                 .where(self._attempts.c.ai_draft_json.is_(None))
                 .values(completed_at=datetime.now(UTC), evaluation_status=EvaluationStatus.PENDING.value)
             )
+            if changed.rowcount:
+                self.notify_attempt(connection, session_id, "evaluating")
             if changed.rowcount == 0:
                 exists = connection.execute(
                     select(self._attempts.c.session_id).where(self._attempts.c.session_id == session_id)
@@ -281,6 +356,8 @@ class SQLPracticeRecordsRepository:
                 .where(self._attempts.c.ai_draft_json.is_(None))
                 .values(completed_at=datetime.now(UTC), evaluation_status=EvaluationStatus.FAILED.value)
             )
+            if changed.rowcount:
+                self.notify_attempt(connection, session_id, "failed")
             if changed.rowcount == 0:
                 exists = connection.execute(
                     select(self._attempts.c.session_id).where(self._attempts.c.session_id == session_id)
@@ -300,7 +377,7 @@ class SQLPracticeRecordsRepository:
                 raise AttemptNotFoundError(session_id)
             if attempt != ai_draft.scenario_id:
                 raise ValueError("draft scenario does not match the attempt")
-            connection.execute(
+            changed = connection.execute(
                 update(self._attempts)
                 .where(self._attempts.c.session_id == session_id)
                 .where(self._attempts.c.ai_draft_json.is_(None))
@@ -310,6 +387,8 @@ class SQLPracticeRecordsRepository:
                     ai_draft_json=ai_draft.model_dump_json(),
                 )
             )
+            if changed.rowcount:
+                self.notify_attempt(connection, session_id, "evaluated", manager=True)
 
     async def history(self, advisor_id: str, scenario_id: str | None = None) -> list[AttemptSummary]:
         if not advisor_id.strip():
@@ -408,6 +487,48 @@ class SQLPracticeRecordsRepository:
         with self._engine.connect() as connection:
             rows = connection.execute(query.limit(limit).offset(offset)).mappings()
             return [self._to_summary(row) for row in rows]
+
+    async def manager_history_page(
+        self, *, advisor_id, scenario_id, status, search, advisor_matches, scenario_matches,
+        page, page_size, descending,
+    ) -> AttemptPage:
+        self._ensure_schema()
+        attempts, reviews = self._attempts.c, self._reviews.c
+        query = self._summary_query().where(attempts.completed_at.is_not(None))
+        if advisor_id:
+            query = query.where(attempts.advisor_id == advisor_id)
+        if scenario_id:
+            query = query.where(attempts.scenario_id == scenario_id)
+        if status == "approved":
+            query = query.where(reviews.session_id.is_not(None))
+        elif status == "pending":
+            query = query.where(reviews.session_id.is_(None), attempts.ai_draft_json.is_not(None))
+        elif status == "failed":
+            query = query.where(reviews.session_id.is_(None), attempts.evaluation_status == EvaluationStatus.FAILED.value)
+        if search:
+            query = query.where(or_(
+                attempts.session_id.icontains(search, autoescape=True),
+                attempts.advisor_id.icontains(search, autoescape=True),
+                attempts.scenario_id.icontains(search, autoescape=True),
+                attempts.advisor_id.in_(advisor_matches), attempts.scenario_id.in_(scenario_matches),
+            ))
+        with self._engine.connect() as conn:
+            total = conn.scalar(select(func.count()).select_from(query.subquery()))
+            page = max(1, min(page, (total + page_size - 1) // page_size))
+            ordering = (attempts.completed_at.desc(), attempts.session_id.desc()) if descending else (
+                attempts.completed_at.asc(), attempts.session_id.asc(),
+            )
+            rows = conn.execute(query.order_by(*ordering).limit(page_size).offset((page - 1) * page_size)).mappings()
+            return AttemptPage(items=[self._to_summary(row) for row in rows], total_items=total,
+                               page=page, page_size=page_size)
+
+    async def has_scenario_references(self, scenario_id: str) -> bool:
+        self._ensure_schema()
+        with self._engine.connect() as conn:
+            return bool(conn.scalar(select(or_(
+                select(self._attempts.c.scenario_id).where(self._attempts.c.scenario_id == scenario_id).exists(),
+                select(self._assignments.c.scenario_id).where(self._assignments.c.scenario_id == scenario_id).exists(),
+            ))))
 
     async def team_overview(self) -> TeamOverview:
         """Summarize persisted results; skill scores use manager-approved evaluations only."""
@@ -519,7 +640,10 @@ class SQLPracticeRecordsRepository:
             self._attempts.c.completed_at,
             self._reviews.c.reviewed_at,
             self._reviews.c.approved_result_json,
-        ).select_from(self._attempts.outerjoin(self._reviews))
+            self._training_focus.c.criterion.label("target_criterion"),
+        ).select_from(self._attempts.outerjoin(self._reviews).outerjoin(
+            self._training_focus, self._training_focus.c.session_id == self._attempts.c.session_id
+        ))
         with self._engine.connect() as connection:
             rows = list(connection.execute(query).mappings())
 
@@ -568,6 +692,16 @@ class SQLPracticeRecordsRepository:
             )
         return result
 
+    def approved_evaluations_for_assignment(self, connection, advisor_ids):
+        a, r = self._attempts.c, self._reviews.c
+        ranked = select(a.advisor_id, r.approved_result_json, func.row_number().over(
+            partition_by=a.advisor_id, order_by=(r.reviewed_at.desc(), r.session_id.desc())
+        ).label("priority")).select_from(self._attempts.join(self._reviews)).where(a.advisor_id.in_(advisor_ids)).subquery()
+        return {advisor_id: SessionEvaluationResult.model_validate_json(payload)
+                for advisor_id, payload in connection.execute(select(
+                    ranked.c.advisor_id, ranked.c.approved_result_json,
+                ).where(ranked.c.priority == 1))}
+
     async def latest_approved_evaluation(self, advisor_id: str) -> SessionEvaluationResult | None:
         """Return the newest manager-approved evaluation for an advisor."""
         if not advisor_id.strip():
@@ -584,7 +718,8 @@ class SQLPracticeRecordsRepository:
             payload = connection.execute(query).scalar_one_or_none()
         return SessionEvaluationResult.model_validate_json(payload) if payload else None
 
-    async def approve(self, session_id: str, manager_id: str, decision: ManagerReviewDecision) -> ManagerReviewRecord:
+    async def approve(self, session_id: str, manager_id: str, decision: ManagerReviewDecision, *,
+                      audit: ReviewAudit | None = None) -> ManagerReviewRecord:
         if not manager_id.strip():
             raise ValueError("manager_id must not be blank")
         self._ensure_schema()
@@ -613,6 +748,9 @@ class SQLPracticeRecordsRepository:
                 )
             except IntegrityError as exc:
                 raise ReviewConflictError("attempt is already reviewed") from exc
+            self.notify_attempt(connection, session_id, "reviewed", manager=True)
+            if audit is not None:
+                await audit(connection)
         return ManagerReviewRecord(
             session_id=session_id,
             manager_id=manager_id,
@@ -633,7 +771,10 @@ class SQLPracticeRecordsRepository:
             self._attempts.c.evaluation_status,
             self._attempts.c.ai_draft_json,
             self._reviews.c.approved_result_json,
-        ).select_from(self._attempts.outerjoin(self._reviews))
+            self._training_focus.c.criterion.label("target_criterion"),
+        ).select_from(self._attempts.outerjoin(self._reviews).outerjoin(
+            self._training_focus, self._training_focus.c.session_id == self._attempts.c.session_id
+        ))
 
     @staticmethod
     def _to_summary(row) -> AttemptSummary:
@@ -657,4 +798,5 @@ class SQLPracticeRecordsRepository:
             ),
             ai_score=draft.overall_score if draft else None,
             approved_score=approved.overall_score if approved else None,
+            target_criterion=row.target_criterion,
         )

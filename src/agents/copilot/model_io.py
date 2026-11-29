@@ -11,9 +11,10 @@ from urllib.parse import urlsplit
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
+from openai import APIConnectionError, APITimeoutError
 from pydantic import ValidationError
 
-from src.agents.copilot.errors import CopilotModelOutputError
+from src.agents.copilot.errors import CopilotModelOutputError, CopilotProviderTimeout
 from src.agents.copilot.nodes._shared import _runtime
 from src.agents.copilot.runtime import BudgetExhaustedError, CopilotDependencyError
 from src.config import get_settings
@@ -122,7 +123,9 @@ def _bind_schema(model, schema, provider, wire=None):
     return model.bind(**kwargs)
 
 
-async def _invoke_json(state, system, payload, schema, *, node="generate_answer", timeout=None, validator=None):
+async def _invoke_json(
+    state, system, payload, schema, *, node="generate_answer", timeout=None, validator=None, retry_on_timeout=True
+):
     runtime, settings = _runtime(state), get_settings()
     limit, max_tokens = _limits(node)
     reserve = runtime.reserve_seconds + (settings.copilot_check_timeout_seconds if node == "generate_answer" else 0)
@@ -242,6 +245,7 @@ async def _invoke_json(state, system, payload, schema, *, node="generate_answer"
                 raise CopilotModelOutputError() from exc
             except Exception as exc:
                 status = getattr(exc, "status_code", None)
+                timed_out = isinstance(exc, (TimeoutError, APITimeoutError))
                 attempt_error = {
                     "error_type": type(exc).__name__,
                     "provider_status": status,
@@ -251,8 +255,11 @@ async def _invoke_json(state, system, payload, schema, *, node="generate_answer"
                 if isinstance(exc, ProviderResponseError):
                     attempt_error.update(provider_error_kind=exc.provider_error_kind, finish_reason="error")
                 metadata.update(attempt_error)
-                transient = status == 429 or isinstance(status, int) and status >= 500 or isinstance(exc, OSError)
-                transient = transient or type(exc).__name__ in {"APIConnectionError", "APITimeoutError"}
+                transient = (
+                    status == 429
+                    or isinstance(status, int) and status >= 500
+                    or isinstance(exc, (OSError, APIConnectionError))
+                )
                 transient = (
                     transient
                     or isinstance(exc, ProviderResponseError)
@@ -260,6 +267,7 @@ async def _invoke_json(state, system, payload, schema, *, node="generate_answer"
                 )
                 if (
                     transient
+                    and (retry_on_timeout or not timed_out)
                     and runtime.provider_retries < 1
                     and runtime.can_continue()
                     and runtime.attempts < runtime.max_attempts
@@ -267,6 +275,8 @@ async def _invoke_json(state, system, payload, schema, *, node="generate_answer"
                     runtime.provider_retries += 1
                     continue
                 annotate(**attempt_error)
+                if timed_out:
+                    raise CopilotProviderTimeout(f"{node} timed out") from exc
                 raise CopilotDependencyError(f"{node} unavailable ({type(exc).__name__})") from exc
             finally:
                 runtime.events.append(

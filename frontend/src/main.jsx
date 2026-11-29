@@ -1,5 +1,10 @@
 import { Component, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@fontsource/be-vietnam-pro/400.css';
+import '@fontsource/be-vietnam-pro/500.css';
+import '@fontsource/be-vietnam-pro/600.css';
+import '@fontsource/be-vietnam-pro/700.css';
+import './colors.css';
 import './index.css';
 import './App.css';
 import App from './App.jsx';
@@ -27,37 +32,37 @@ class ErrorBoundary extends Component {
           display: 'grid',
           placeItems: 'center',
           padding: 24,
-          backgroundColor: '#F5F5F7',
+          backgroundColor: 'var(--color-background)',
           fontFamily: '-apple-system, BlinkMacSystemFont, "Inter", sans-serif',
-          color: '#1D1D1F',
+          color: 'var(--color-text-primary)',
         }}>
           <div style={{
             maxWidth: 520,
             width: '100%',
             padding: 28,
             borderRadius: 16,
-            background: '#FFFFFF',
-            border: '1.5px solid rgba(29, 29, 31, 0.08)',
-            boxShadow: '0 8px 30px rgba(29, 29, 31, 0.08)',
+            background: 'var(--color-surface)',
+            border: '1.5px solid rgb(var(--color-shadow-rgb) / 0.08)',
+            boxShadow: '0 8px 30px rgb(var(--color-shadow-rgb) / 0.08)',
             textAlign: 'center',
           }}>
-            <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 10px', color: '#1D1D1F' }}>
+            <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 10px', color: 'var(--color-text-primary)' }}>
               VinFast AI Sales Enablement
             </h2>
-            <p style={{ fontSize: 13.5, color: '#6E6E73', lineHeight: 1.5, margin: '0 0 16px' }}>
+            <p style={{ fontSize: 13.5, color: 'var(--color-text-muted)', lineHeight: 1.5, margin: '0 0 16px' }}>
               Giao diện gặp sự cố tạm thời. Vui lòng bấm nút bên dưới để tải lại trang.
             </p>
             {this.state.error?.message && (
               <pre style={{
                 textAlign: 'left',
-                background: '#F5F5F7',
+                background: 'var(--color-background)',
                 padding: '10px 14px',
                 borderRadius: 8,
                 fontSize: 12,
-                color: '#1D1D1F',
+                color: 'var(--color-text-primary)',
                 overflowX: 'auto',
                 margin: '0 0 18px',
-                border: '1px solid #E8E8ED',
+                border: '1px solid var(--color-border)',
                 whiteSpace: 'pre-wrap',
                 wordBreak: 'break-word',
               }}>
@@ -76,9 +81,9 @@ class ErrorBoundary extends Component {
                 gap: 8,
                 padding: '9px 24px',
                 borderRadius: 999,
-                background: '#F1F5F9',
-                border: '1px solid #CBD5E1',
-                color: '#0F172A',
+                background: 'var(--color-primary-soft)',
+                border: '1px solid var(--color-border-strong)',
+                color: 'var(--color-text-strong)',
                 fontWeight: 700,
                 fontSize: 14,
                 cursor: 'pointer',

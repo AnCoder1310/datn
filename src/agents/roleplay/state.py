@@ -12,6 +12,7 @@ from src.knowledge.validity import today_in_vietnam
 from src.models.evaluation import SessionEvaluationResult
 
 from .contracts import ClaimCategory, ScenarioContract
+from .voice_emotion import VoiceEmotion
 
 
 class ConversationStage(StrEnum):
@@ -65,6 +66,7 @@ class RoleplayState(BaseModel):
     model_config = ConfigDict(validate_assignment=True)
 
     session_id: str
+    checkpoint_revision: int = Field(default=0, ge=0)
     created_at: datetime | None = None
     scenario_id: str
     difficulty: str
@@ -106,6 +108,7 @@ class RoleplayState(BaseModel):
     realtime_transcript_incomplete: bool = False
     realtime_models: list[str] = Field(default_factory=list)
     realtime_analysis_complete: bool = False
+    voice_emotion: VoiceEmotion | None = None
 
     @field_serializer("termination_status")
     def serialize_termination_status(self, value: TerminationStatus | str) -> str:
@@ -128,7 +131,6 @@ class RoleplayState(BaseModel):
     def pending_customer_reply(self) -> bool:
         return (
             self.termination_status is TerminationStatus.ACTIVE
-            and self.realtime_call_id is None
             and bool(self.messages)
             and self.messages[-1].role == "advisor"
             and self.messages[-1].turn_id is None

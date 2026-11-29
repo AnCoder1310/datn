@@ -1,3 +1,4 @@
+import { LIVE_EVENT } from '../../../realtime/client';
 import { useEffect, useState } from 'react';
 import { Send } from 'lucide-react';
 import { salesCopilotApi } from '../../../api/salesCopilotApi';
@@ -44,16 +45,18 @@ export function CustomerHistory({ customer }) {
     void load();
     window.addEventListener(CHANGE_EVENT, load);
     document.addEventListener('visibilitychange', onVisibility);
-    const timer = setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') void load();
-    }, 15000);
+    const onLive = ({ detail }) => {
+      if (detail.event_type === 'live.ready' || detail.event_type === 'agenda.changed' ||
+        (detail.event_type === 'crm.changed' && detail.entity_id === customer.id)) void load();
+    };
+    window.addEventListener(LIVE_EVENT, onLive);
     return () => {
       stopped = true;
-      clearInterval(timer);
+      window.removeEventListener(LIVE_EVENT, onLive);
       window.removeEventListener(CHANGE_EVENT, load);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [customer.customerId, customer.analysisVersion]);
+  }, [customer.id, customer.customerId, customer.analysisVersion]);
   const refresh = async () => setState(await salesCopilotApi.getIntelligence(customer.customerId));
   const review = async (proposal, approve, changes = {}) => {
     setBusy(true); setError('');
@@ -63,7 +66,7 @@ export function CustomerHistory({ customer }) {
     catch (failure) { setError(failure.message); throw failure; }
     finally { setBusy(false); }
   };
-  const proposals = (state?.proposals || []).filter((p) => p.status === 'pending');
+  const proposals = (state?.proposals || []).filter((p) => p.status === 'pending' && !p.customer_request);
 
   async function submitQuestion(event) {
     event?.preventDefault();

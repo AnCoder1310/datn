@@ -28,7 +28,7 @@
   place-items: center;
   border-radius: 50%;
   background: var(--ui-ink);
-  color: white;
+  color: var(--color-text-inverse);
   font-weight: 600;
 }
 
@@ -60,7 +60,7 @@
   padding: var(--ui-space-4);
   border: 1px solid var(--ui-line);
   border-radius: var(--ui-radius-panel);
-  background: white;
+  background: var(--color-surface);
 }
 
 .vf-panel h2 {

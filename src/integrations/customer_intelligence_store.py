@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import Column, DateTime, Integer, String, Table, Text, delete, insert, select, update
 
-ANALYSIS_EXTRACTION_VERSION = 1
+ANALYSIS_EXTRACTION_VERSION = 2
 
 
 class AnalysisConflictError(ValueError):
@@ -179,25 +180,21 @@ class IntelligenceStore:
         )
         return [{"id": x["id"], "type": x["type"], "payload": json.loads(x["payload_json"])} for x in rows]
 
-    def capture(self, customer_id):
-        with self.repo.engine.begin() as conn:
-            conn.execute(
-                select(self.repo.customers.c.id).where(self.repo.customers.c.id == customer_id).with_for_update()
-            ).first()
-            head = self.head(customer_id, conn)
-            return {
-                "head": head,
-                "previous": self.analysis(customer_id, head["analysis_id"], conn),
-                "messages": self.all_messages(customer_id, conn),
-                "confirmations": self.confirmations(customer_id, conn),
-                "requested_at": datetime.now(UTC),
-            }
+    def capture(self, customer_id, conn):
+        head = self.head(customer_id, conn)
+        return {
+            "head": head,
+            "previous": self.analysis(customer_id, head["analysis_id"], conn),
+            "messages": self.all_messages(customer_id, conn),
+            "confirmations": self.confirmations(customer_id, conn),
+            "requested_at": datetime.now(UTC),
+        }
 
-    def status(self, customer_id):
-        current = self.analysis(customer_id)
-        signatures = current.get("message_hashes", {}) if current else {}
+    def status(self, customer_id, conn=None):
         r = self.repo
-        with r.engine.connect() as conn:
+        with nullcontext(conn) if conn is not None else r.engine.connect() as conn:
+            current = self.analysis(customer_id, conn=conn)
+            signatures = current.get("message_hashes", {}) if current else {}
             # Counting arrivals must not read their message bodies.
             identifiers = set(
                 conn.execute(
@@ -229,8 +226,8 @@ class IntelligenceStore:
             else None,
         }
 
-    def stage_history(self, customer_id):
-        with self.repo.engine.connect() as conn:
+    def stage_history(self, customer_id, conn=None):
+        with nullcontext(conn) if conn is not None else self.repo.engine.connect() as conn:
             t = self.tables["analyses"]
             records = [
                 {
@@ -247,11 +244,7 @@ class IntelligenceStore:
 
     def save_chat(self, customer_id, advisor_id, analysis_id, query, result, pii, head, model_context=None):
         with self.repo.engine.begin() as conn:
-            owner = conn.execute(
-                select(self.repo.customers.c.advisor_id).where(self.repo.customers.c.id == customer_id).with_for_update()
-            ).scalar_one_or_none()
-            if owner != advisor_id:
-                raise LookupError("Không tìm thấy khách hàng.")
+            self.repo.lock_owned_customer(conn, customer_id, advisor_id)
             if pii is not None and pii.has_new_tokens:
                 t = self.tables["heads"]
                 if not head["revision"]:
@@ -277,10 +270,10 @@ class IntelligenceStore:
                 )
             )
 
-    def save_mapping(self, customer_id, pii, head):
+    def save_mapping(self, customer_id, pii, head, *, connection=None):
         if not pii.has_new_tokens:
             return
-        with self.repo.engine.begin() as conn:
+        with nullcontext(connection) if connection is not None else self.repo.engine.begin() as conn:
             t = self.tables["heads"]
             if not head["revision"]:
                 conn.execute(insert(t).values(customer_id=customer_id, revision=1, pii_mapping=pii.encrypt()))
@@ -293,9 +286,9 @@ class IntelligenceStore:
                 if not updated.rowcount:
                     raise ValueError("Dữ liệu đã thay đổi. Hãy thử lại.")
 
-    def chats(self, customer_id):
+    def chats(self, customer_id, conn=None):
         t = self.tables["chat"]
-        with self.repo.engine.connect() as conn:
+        with nullcontext(conn) if conn is not None else self.repo.engine.connect() as conn:
             return [
                 {
                     "created_at": row["created_at"].isoformat(),
@@ -306,9 +299,9 @@ class IntelligenceStore:
                 ).mappings()
             ]
 
-    def model_chats(self, customer_id, analysis_id):
+    def model_chats(self, customer_id, analysis_id, conn=None):
         t = self.tables["chat"]
-        with self.repo.engine.connect() as conn:
+        with nullcontext(conn) if conn is not None else self.repo.engine.connect() as conn:
             rows = (
                 conn.execute(
                     select(t.c.payload_json)
@@ -323,12 +316,13 @@ class IntelligenceStore:
 
     def review(self, customer_id, advisor_id, proposal_id, approve, edits):
         """Approve/reject atomically with the official activity mutation."""
-        from src.services.sales_agenda_service import aware, validate_interval
+        from src.services.sales_agenda_service import ACTIVE, aware, validate_interval
 
         self.authorize(customer_id, advisor_id)
         r, t = self.repo, self.tables["proposals"]
-        with r.engine.begin() as conn:
-            conn.execute(select(r.customers.c.id).where(r.customers.c.id == customer_id).with_for_update()).first()
+        with r.appointment_write(), r.engine.begin() as conn:
+            r.lock_schedule(conn, advisor_id)
+            r.lock_owned_customer(conn, customer_id, advisor_id)
             row = (
                 conn.execute(select(t).where(t.c.id == proposal_id, t.c.customer_id == customer_id).with_for_update())
                 .mappings()
@@ -336,12 +330,17 @@ class IntelligenceStore:
             )
             if not row:
                 raise LookupError("Không tìm thấy đề xuất.")
-            if row["status"] != "pending":
-                raise ValueError("Đề xuất đã được xử lý.")
             p = json.loads(row["payload_json"])
+            customer_request = p.get("customer_request")
+            if row["status"] != "pending":
+                if (customer_request and approve and row["status"] == "approved"
+                        and p.get("request_edits") == json.loads(encoded(edits))):
+                    return self.proposals(customer_id, conn)
+                raise ValueError("Đề xuất đã được xử lý.")
             if approve:
                 snapshot = self.analysis(customer_id, row["analysis_id"], conn)
                 signatures = snapshot["message_hashes"]
+                source = None
                 for evidence in p["evidence"]:
                     message = (
                         conn.execute(select(r.messages).where(r.messages.c.id == evidence["message_id"]))
@@ -352,7 +351,35 @@ class IntelligenceStore:
                         {**message, "sent_at": message["sent_at"].isoformat()}
                     ):
                         raise ValueError("Tin nguồn đã thay đổi. Cần phân tích lại trước khi duyệt.")
+                    if customer_request and message["id"] == customer_request["message_id"]:
+                        source = message
                 op = p["operation"]
+                if customer_request:
+                    if (source is None or source["sender_role"] != "customer"
+                            or source["conversation_id"] != customer_request["conversation_id"]
+                            or customer_request["quote"] not in source["content"]):
+                        raise ValueError("Tin nguồn đã thay đổi. Cần phân tích lại trước khi duyệt.")
+                    if op != "cancel" and (not edits.get("starts_at") or not edits.get("ends_at")):
+                        raise ValueError("Hãy xác nhận giờ bắt đầu và giờ kết thúc.")
+                    if edits.get("item_type", "task" if p["activity_kind"] == "callback" else "appointment") != (
+                        "task" if p["activity_kind"] == "callback" else "appointment"
+                    ):
+                        raise ValueError("Loại lịch phải khớp đề xuất.")
+                    if op != "cancel" and p["activity_kind"] == "callback" and not edits.get("confirm_overlap"):
+                        start_at, end_at = (edits[key] for key in ("starts_at", "ends_at"))
+                        start_at, end_at = (datetime.fromisoformat(v) if isinstance(v, str) else v
+                                           for v in (start_at, end_at))
+                        validate_interval(start_at, end_at, required=True)
+                        tasks = r.tasks.c
+                        conflict = select(tasks.id).where(
+                            tasks.owner_sales_id == advisor_id, tasks.status.in_(ACTIVE),
+                            tasks.starts_at < end_at.astimezone(UTC), tasks.ends_at > start_at.astimezone(UTC),
+                        )
+                        if p.get("target_task_id"):
+                            conflict = conflict.where(tasks.id != p["target_task_id"])
+                        if conn.execute(conflict.limit(1)).first():
+                            raise ValueError("Khung giờ đã có lịch. Chọn giờ khác hoặc xác nhận lịch trùng.")
+                    p["request_edits"] = json.loads(encoded(edits))
                 now = datetime.now(UTC)
                 allowed = {
                     k: v
@@ -369,7 +396,8 @@ class IntelligenceStore:
                     task = (
                         conn.execute(
                             select(r.tasks)
-                            .where(r.tasks.c.id == p["target_task_id"], r.tasks.c.customer_id == customer_id)
+                            .where(r.tasks.c.id == p["target_task_id"], r.tasks.c.customer_id == customer_id,
+                                   r.tasks.c.owner_sales_id == advisor_id)
                             .with_for_update()
                         )
                         .mappings()
@@ -377,16 +405,25 @@ class IntelligenceStore:
                     )
                     if not task:
                         raise LookupError("Không tìm thấy công việc đích.")
+                    if (customer_request or task["item_type"] == "appointment") and task["status"] not in ACTIVE:
+                        raise ValueError("Lịch đích đã kết thúc hoặc đã hủy.")
                     tid = task["id"]
                     changes = {"status": "cancelled"} if op == "cancel" else allowed.copy()
                     location = changes.pop("location", None)
                     start = date_value(changes.get("starts_at", aware(task["starts_at"])))
                     end = date_value(changes.get("ends_at", aware(task["ends_at"])))
                     kind = changes.get("item_type", task["item_type"])
-                    validate_interval(start, end, required=kind == "appointment" and op != "cancel")
                     if op != "cancel":
-                        changes.update(starts_at=start, ends_at=end)
+                        validate_interval(start, end, required=kind == "appointment")
+                        if kind == "appointment" and task["status"] in ACTIVE:
+                            r.ensure_appointment_slot(conn, advisor_id, start, end, exclude_id=tid)
+                        changes.update(starts_at=start.astimezone(UTC) if start else None,
+                                       ends_at=end.astimezone(UTC) if end else None)
                     conn.execute(update(r.tasks).where(r.tasks.c.id == tid).values(**changes))
+                    if task["item_type"] == "appointment" and (
+                        op == "cancel" or start != aware(task["starts_at"]) or end != aware(task["ends_at"])
+                    ):
+                        r.release_booking_holds(conn, tid)
                 else:
                     kind = allowed.get("item_type", "appointment" if p["event_type"] == "appointment" else "task")
                     start, end = (
@@ -395,8 +432,10 @@ class IntelligenceStore:
                     )
                     location = allowed.get("location", p["location"])
                     validate_interval(start, end, required=kind == "appointment")
-                    if kind == "appointment" and not location.strip():
-                        raise ValueError("Lịch hẹn cần địa điểm.")
+                    if kind == "appointment":
+                        if not location.strip():
+                            raise ValueError("Lịch hẹn cần địa điểm.")
+                        r.ensure_appointment_slot(conn, advisor_id, start, end)
                     tid = uuid4().hex
                     mid = p["evidence"][0]["message_id"]
                     cid = conn.execute(select(r.messages.c.conversation_id).where(r.messages.c.id == mid)).scalar_one()
@@ -409,8 +448,8 @@ class IntelligenceStore:
                             task_type=p.get("activity_kind", p["event_type"]),
                             title=allowed.get("title", p["action"]),
                             description=allowed.get("description", ""),
-                            starts_at=start,
-                            ends_at=end,
+                            starts_at=start.astimezone(UTC) if start else None,
+                            ends_at=end.astimezone(UTC) if end else None,
                             item_type=kind,
                             priority=allowed.get("priority", "medium"),
                             status="pending",
@@ -427,6 +466,9 @@ class IntelligenceStore:
                     d = self.tables["activity_details"]
                     conn.execute(delete(d).where(d.c.task_id == tid))
                     conn.execute(insert(d).values(task_id=tid, location=location))
+                r.emit_agenda(conn, advisor_id, tid, customer_id=customer_id,
+                              appointment=(task["item_type"] == "appointment" if op == "cancel" else kind == "appointment"),
+                              state={"create": "created", "cancel": "cancelled", "update": "updated"}[op])
                 p["approved_task_id"] = tid
                 p["approved_edits"] = allowed
             conn.execute(
@@ -434,27 +476,24 @@ class IntelligenceStore:
                 .where(t.c.id == proposal_id)
                 .values(status="approved" if approve else "rejected", payload_json=encoded(p))
             )
-        return self.proposals(customer_id)
+            return self.proposals(customer_id, conn)
 
     def confirm_milestone(self, customer_id, advisor_id, event_id, revoke=False):
-        self.authorize(customer_id, advisor_id)
-        analysis = self.analysis(customer_id)
-        event = next((e for e in (analysis or {}).get("events", []) if e["id"] == event_id), None)
-        kinds = {
-            "contacted",
-            "needs_understood",
-            "quote_sent",
-            "test_drive_completed",
-            "deposit_received",
-            "contract_signed",
-            "delivered",
-        }
-        if not event or event["event_type"] not in kinds or event["conditional"]:
-            raise ValueError("Sự kiện không thể xác nhận thành milestone.")
         with self.repo.engine.begin() as conn:
-            conn.execute(
-                select(self.repo.customers.c.id).where(self.repo.customers.c.id == customer_id).with_for_update()
-            ).first()
+            self.repo.lock_owned_customer(conn, customer_id, advisor_id)
+            analysis = self.analysis(customer_id, conn=conn)
+            event = next((e for e in (analysis or {}).get("events", []) if e["id"] == event_id), None)
+            kinds = {
+                "contacted",
+                "needs_understood",
+                "quote_sent",
+                "test_drive_completed",
+                "deposit_received",
+                "contract_signed",
+                "delivered",
+            }
+            if not event or event["event_type"] not in kinds or event["conditional"]:
+                raise ValueError("Sự kiện không thể xác nhận thành milestone.")
             t = self.tables["milestones"]
             activity_id = event.get("target_task_id")
             if (
@@ -498,14 +537,15 @@ class IntelligenceStore:
                         ),
                     )
                 )
-        return self.milestone_history(customer_id)
+                self.repo.emit(conn, "crm.changed", "customer", customer_id, recipient=advisor_id)
+            return self.milestone_history(customer_id, conn)
 
-    def publish(self, customer_id, capture, payload, encrypted_mapping, proposals):
+    def publish(self, customer_id, advisor_id, capture, payload, encrypted_mapping, proposals):
         r, t = self.repo, self.tables
         now, aid = datetime.now(UTC), uuid4().hex
         with r.engine.begin() as conn:
             # All customer mutations serialize on the customer, including profile/stage edits.
-            conn.execute(select(r.customers.c.id).where(r.customers.c.id == customer_id).with_for_update()).first()
+            r.lock_owned_customer(conn, customer_id, advisor_id)
             head = self.head(customer_id, conn)
             if (
                 head["revision"] != capture["head"]["revision"]
@@ -624,7 +664,8 @@ class IntelligenceStore:
                     "activity_kind": p.get("activity_kind"),
                     "operation": p["operation"],
                     "target_task_id": p.get("target_task_id"),
-                    "evidence": sorted(e["message_id"] for e in p["evidence"]),
+                    "evidence": ([p["customer_request"]["message_id"]] if p.get("customer_request")
+                                 else sorted(e["message_id"] for e in p["evidence"])),
                 }
                 fingerprint = hashlib.sha256(encoded([customer_id, identity]).encode()).hexdigest()
                 if not conn.execute(
@@ -641,23 +682,27 @@ class IntelligenceStore:
                             created_at=now,
                         )
                     )
+            for cid in payload.get("watermarks", {}):
+                r.emit_conversation(conn, "crm.changed", cid)
         return self.analysis(customer_id, aid)
 
-    def proposals(self, customer_id):
+    def proposals(self, customer_id, conn=None):
+        if conn is None:
+            with self.repo.engine.connect() as connection:
+                return self.proposals(customer_id, connection)
         t = self.tables["proposals"]
-        with self.repo.engine.connect() as conn:
-            return [
-                {
-                    **(payload := json.loads(row["payload_json"])),
-                    "event_id": payload.get("id"),
-                    "id": row["id"],
-                    "analysis_id": row["analysis_id"],
-                    "status": row["status"],
-                }
-                for row in conn.execute(
-                    select(t).where(t.c.customer_id == customer_id).order_by(t.c.created_at)
-                ).mappings()
-            ]
+        return [
+            {
+                **(payload := json.loads(row["payload_json"])),
+                "event_id": payload.get("id"),
+                "id": row["id"],
+                "analysis_id": row["analysis_id"],
+                "status": row["status"],
+            }
+            for row in conn.execute(
+                select(t).where(t.c.customer_id == customer_id).order_by(t.c.created_at)
+            ).mappings()
+        ]
 
     def milestone_history(self, customer_id, conn=None):
         t = self.tables["milestones"]

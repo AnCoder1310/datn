@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Lightbulb } from 'lucide-react';
 import { ModeChooserDialog } from './ModeChooserDialog';
 import { ScenarioCatalog } from './ScenarioCatalog';
 import { PracticeRoom } from './PracticeRoom';
+import { TrainingTranscript } from './TrainingTranscript';
 import { EvaluationScorecard } from './EvaluationScorecard';
 import { HistoryModal } from './HistoryModal';
 import { AdvisorAssignmentsView } from './AdvisorAssignmentsView';
 import { AdvisorProgress } from './AdvisorProgress';
 import { PracticeHistory } from './PracticeHistory';
+import { useLiveEvent } from '../../realtime/useLiveEvent';
 import { useLoad } from '../../hooks/useLoad';
 import './advisorProgress.css';
 import { practiceApi } from '../../api/practiceApi';
@@ -16,16 +18,19 @@ import { NoticeDialog } from '../common/NoticeDialog';
 import { authApi } from '../../api/authApi';
 import { ErrorState } from '../common/ErrorState';
 
-export function RoleplayView({ scenarios, scenarioStatus, onRetryScenarios, onOpenKnowledge }) {
+export function RoleplayView({ scenarios, scenarioStatus, onRetryScenarios, onOpenKnowledge, target }) {
   const [notice, setNotice] = useState(null);
   const [viewMode, setViewMode] = useState('catalog');
   const [activeScenario, setActiveScenario] = useState(null);
   const [activeSession, setActiveSession] = useState(null);
-  const [evaluationResult, setEvaluationResult] = useState(null);
+  const attemptRequest = useRef(null);
+  const targetedRequest = useRef(null);
+  const [targetError, setTargetError] = useState('');
   const [attemptDetail, setAttemptDetail] = useState(null);
   const [detailStatus, setDetailStatus] = useState('idle');
   const [retryingEvaluation, setRetryingEvaluation] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState(null);
+  const [sourceSelection, setSourceSelection] = useState(null);
   const [history, setHistory] = useState([]);
   const [historyStatus, setHistoryStatus] = useState('loading');
   const [historyError, setHistoryError] = useState('');
@@ -84,9 +89,10 @@ export function RoleplayView({ scenarios, scenarioStatus, onRetryScenarios, onOp
 
   const startWithMode = (choice) => {
     if (!pendingStart) return;
-    const { scenarioId, assignmentId } = pendingStart;
+    const { scenarioId, assignmentId, targeted } = pendingStart;
     setPendingStart(null);
-    handleStartScenario(scenarioId, assignmentId, choice);
+    if (targeted) void startTargeted(targeted, choice);
+    else handleStartScenario(scenarioId, assignmentId, choice);
   };
 
   const handleStartScenario = async (scenarioId, assignmentId = null, mode = 'text') => {
@@ -108,10 +114,31 @@ export function RoleplayView({ scenarios, scenarioStatus, onRetryScenarios, onOp
     }
   };
 
+  const startTargeted = async (focus, mode) => {
+    if (targetedRequest.current?.running) return;
+    const request = targetedRequest.current?.source === focus.source_session_id
+      ? targetedRequest.current : { source: focus.source_session_id, id: crypto.randomUUID() };
+    targetedRequest.current = { ...request, running: true };
+    setTargetError('');
+    setStarting(true);
+    try {
+      const session = await practiceApi.startTargeted(request.source, request.id);
+      if (targetedRequest.current?.id !== request.id) return;
+      targetedRequest.current = null;
+      setInitialMode(mode);
+      setActiveSession(session);
+      setViewMode('room');
+    } catch (error) {
+      if (targetedRequest.current?.id !== request.id) return;
+      targetedRequest.current = request;
+      setTargetError(apiErrorNotice(error)?.message || 'Chưa thể bắt đầu. Bạn có thể thử lại.');
+    } finally {
+      setStarting(false);
+    }
+  };
+
   const handleFinishSession = (resultView) => {
-    setEvaluationResult(resultView);
-    setAttemptDetail(null);
-    setViewMode('evaluation');
+    openAttempt(resultView.session_id);
     loadHistory();
     setRefreshToken((value) => value + 1);
   };
@@ -119,36 +146,69 @@ export function RoleplayView({ scenarios, scenarioStatus, onRetryScenarios, onOp
   const handleBackToCatalog = () => {
     setViewMode('catalog');
     setActiveSession(null);
-    setEvaluationResult(null);
+    attemptRequest.current = null;
+    targetedRequest.current = null;
+    setTargetError('');
     setAttemptDetail(null);
     loadHistory();
     setRefreshToken((value) => value + 1);
   };
 
-  const openAttempt = async (sessionId) => {
+  const openAttempt = async (sessionId, evidence = null) => {
+    const request = {};
+    attemptRequest.current = request;
     setHistoryScenarioId(null);
+    setTargetError('');
     setSelectedSessionId(sessionId);
+    setSourceSelection(evidence);
     setDetailStatus('loading');
     setViewMode('attempt');
     try {
       const detail = await practiceApi.getAttempt(sessionId);
+      if (attemptRequest.current !== request) return;
       setAttemptDetail(detail);
       setActiveScenario(scenarios.find((s) => s.scenario_id === detail.attempt.scenario_id) || null);
       setDetailStatus('ready');
     } catch (error) {
+      if (attemptRequest.current !== request) return;
       setStartError(apiErrorNotice(error)?.message || apiErrorNotice(error)?.title || 'Vui lòng thử lại.');
       setNotice(apiErrorNotice(error));
       setDetailStatus('error');
     }
   };
 
+  const openTarget = useEffectEvent((sessionId) => openAttempt(sessionId));
+  const targetRef = useRef(null);
+  useEffect(() => {
+    if (!target?.sessionId || targetRef.current === target) return undefined;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      targetRef.current = target;
+      void openTarget(target.sessionId);
+    });
+    return () => { active = false; };
+  }, [target]);
+
+  useLiveEvent((event) => {
+    if (event.event_type === 'live.ready' || (event.event_type === 'practice.changed' &&
+      ['assignment', 'evaluating', 'failed', 'evaluated', 'reviewed'].includes(event.payload.state))) {
+      if (viewMode !== 'room') void loadHistory();
+      setRefreshToken((value) => value + 1);
+      if (viewMode === 'attempt' && (event.event_type === 'live.ready' || event.entity_id === selectedSessionId)) {
+        const request = attemptRequest.current;
+        practiceApi.getAttempt(selectedSessionId).then((detail) => {
+          if (attemptRequest.current === request) setAttemptDetail(detail);
+        }).catch(() => {});
+      }
+    }
+  });
+
   const retryFailedEvaluation = async () => {
     if (!attemptDetail || retryingEvaluation) return;
     setRetryingEvaluation(true);
     try {
-      await practiceApi.finishSession(attemptDetail.attempt.session_id, {
-        realtime: Boolean(attemptDetail.session?.messages.some((message) => message.turn_id)),
-      });
+      await practiceApi.finishSession(attemptDetail.attempt.session_id);
       setAttemptDetail(await practiceApi.getAttempt(attemptDetail.attempt.session_id));
       await loadHistory();
     } catch (error) {
@@ -227,9 +287,6 @@ export function RoleplayView({ scenarios, scenarioStatus, onRetryScenarios, onOp
       {viewMode === 'room' && (
         <PracticeRoom key={activeSession.session_id} initialMode={initialMode} scenario={activeScenario} session={activeSession} onFinish={handleFinishSession} onSavedAttempt={openAttempt} onExit={handleBackToCatalog} />
       )}
-      {viewMode === 'evaluation' && (
-        <EvaluationScorecard result={evaluationResult} scenario={activeScenario} onRetry={() => requestStartScenario(activeScenario?.scenario_id)} onBackToCatalog={handleBackToCatalog} onOpenAttempt={openAttempt} />
-      )}
       {viewMode === 'attempt' && (
         <div className="ap-page">
           <button type="button" className="ap-back" onClick={handleBackToCatalog}>Về thư viện tình huống</button>
@@ -237,18 +294,9 @@ export function RoleplayView({ scenarios, scenarioStatus, onRetryScenarios, onOp
           {detailStatus === 'error' && <ErrorState message={startError} onRetry={() => openAttempt(selectedSessionId)} />}
           {detailStatus === 'ready' && attemptDetail && (
             <>
-              <section className="ap-card" aria-labelledby="ap-saved-h">
-                <h2 id="ap-saved-h">Hội thoại đã lưu</h2>
-                <ol className="ap-saved-chat">
-                  {(attemptDetail.session.messages || []).map((message) => (
-                    <li key={message.message_id} id={`message-${message.message_id}`} className={message.role === 'advisor' ? 'ap-from-advisor' : ''}>
-                      <span className="ap-saved-who">{message.role === 'advisor' ? 'Bạn' : 'Khách hàng'}</span>
-                      <div className="ap-saved-bubble">{message.content}</div>
-                    </li>
-                  ))}
-                </ol>
-              </section>
               {!attemptDetail.ai_evaluation.result && attemptDetail.session.termination_status !== 'active' ? (
+                <>
+                <TrainingTranscript messages={attemptDetail.session.messages || []} />
                 <div role="alert" className="ap-card">
                   <p>{attemptDetail.attempt.evaluation_status === 'pending'
                     ? 'Hội thoại đã lưu. Nếu việc chấm điểm bị gián đoạn, bạn có thể thử lại.'
@@ -257,16 +305,32 @@ export function RoleplayView({ scenarios, scenarioStatus, onRetryScenarios, onOp
                     {retryingEvaluation ? 'Đang chấm điểm lại…' : 'Thử chấm điểm lại'}
                   </button>
                 </div>
+                </>
+              ) : (attemptDetail.session.termination_status === 'active' && !attemptDetail.ai_evaluation.result ? (
+                <TrainingTranscript messages={attemptDetail.session.messages || []} />
               ) : (
                 <EvaluationScorecard
+                  key={selectedSessionId}
+                  initialSelection={sourceSelection}
                   result={{ ...attemptDetail.ai_evaluation, result: attemptDetail.manager_review?.approved_result || attemptDetail.ai_evaluation.result }}
                   scenario={activeScenario}
                   generalComment={attemptDetail.manager_review?.general_comment || null}
                   onRetry={() => requestStartScenario(attemptDetail.attempt.scenario_id)}
                   onBackToCatalog={handleBackToCatalog}
-                  showTranscriptLinks
+                  messages={attemptDetail.session.messages || []}
+                  focus={attemptDetail.recommended_focus}
+                  comparison={attemptDetail.training_comparison}
+                  onOpenSource={openAttempt}
+                  onTargetedRetry={(targeted) => setPendingStart({ targeted })}
+                  targetedStarting={starting}
+                  targetError={targetError}
+                  history={<PracticeHistory
+                    history={history.filter((item) => item.scenario_id === attemptDetail.attempt.scenario_id && item.session_id !== selectedSessionId)}
+                    status={historyStatus} error={historyError} onRetry={loadHistory}
+                    onSelectSession={openAttempt} scenarioNames={scenarioNames}
+                  />}
                 />
-              )}
+              ))}
             </>
           )}
         </div>

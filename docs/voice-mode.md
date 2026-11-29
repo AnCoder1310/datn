@@ -1,5 +1,34 @@
 # Gọi thoại trong Phòng luyện tập
 
+## Gọi thoại cục bộ
+
+Chọn **Gọi thoại**, bấm **Bắt đầu cuộc gọi** và cho phép dùng mic. Khi bạn dừng nói, Whisper chuyển giọng nói thành văn bản, Qwen chạy trong Ollama tạo lời khách bằng kịch bản hiện tại và máy chủ phát giọng tiếng Việt. Bạn có thể ngắt phát bằng nút **Ngắt lời khách** rồi nói tiếp. Chế độ cục bộ xử lý từng lượt và tạm dừng thu mic trong lúc khách trả lời.
+
+Model wav2vec2 dự đoán giọng Bắc, Trung, Nam trên đoạn nói đủ dài. Nhãn chỉ hiện sau khi có nhiều lượt nhất quán. Phiên mới bắt đầu với nhãn chưa xác định. Phân loại giọng tách biệt với nhận dạng lời nói, không sửa nội dung bản chép.
+
+Để cài trên một máy mới, chạy từ thư mục backend:
+
+```sh
+python -m pip install -r requirements-voice-local.txt
+HF_HUB_DISABLE_IMPLICIT_TOKEN=1 python scripts/download_local_voice_models.py --tts
+mkdir -p data/voice-models/ollama
+OLLAMA_NO_CLOUD=1 OLLAMA_MODELS="$PWD/data/voice-models/ollama" ollama serve
+```
+
+Giữ Ollama chạy, rồi chạy `ollama pull qwen2.5:7b` trong terminal khác. Backend mặc định dùng `PRACTICE_CALL_BACKEND=local` và cần truy cập Ollama trên `127.0.0.1:11434`. Tải cache VieNeu bằng cùng tài khoản và `HF_HOME` dùng để chạy backend. Sau khi tải xong có thể chạy backend với `HF_HUB_OFFLINE=1` nếu các phần khác của môi trường cũng đã có đủ model. Trình duyệt cần AudioWorklet và HTTPS hoặc localhost. Cuộc gọi cục bộ không cần API key. Chấm điểm sau cuộc gọi tiếp tục dùng cấu hình đánh giá của ứng dụng.
+
+Backend nạp một bản VieNeu-TTS v3 Turbo ONNX fp32 khi khởi động. `LOCAL_VOICE_TTS_THREADS` chọn số luồng CPU. Giọng nam và mặc định dùng Minh Quân, giọng nữ dùng Đoan Trang. Ưu tiên giới tính khai báo trên persona, với kịch bản cũ dùng danh xưng Việt đã có. Khi VieNeu lỗi trước khi phát, backend thử giọng hệ thống. `espeak-ng` có biến thể nam/nữ tiếng Việt. Nếu macOS chỉ có giọng Linh thì đây là giọng dự phòng chung. Nếu mọi bộ phát đều lỗi, bản chép đã lưu vẫn đọc được. Đặt `LOCAL_VOICE_TTS=system` để chủ động chỉ dùng bộ phát hệ thống.
+
+Cảm xúc đặt theo phiên và lưu trong checkpoint. Hai lượt có căn cứ mới chuyển sang nghi ngờ, ba lượt gây áp lực mới có thể chuyển sang khó chịu. Khám phá đúng nhu cầu hoặc giải quyết phản đối giúp khách quan tâm hơn. Với câu nói về chính sách, bộ phân tích có thể đối chiếu đoạn nguồn có hiệu lực trong kho kiến thức offline. Cảm xúc chỉ điều chỉnh cách nói, còn điều kiện chốt và rubric dùng quy tắc hiện có.
+
+VieNeu hỗ trợ tiếng cười và tiếng thở dài thử nghiệm. Chỉ đưa cue vào đầu vào TTS khi chuyển sang trạng thái phù hợp, không lưu cue trong bản chép. SDK bỏ qua tham số `style` của dòng Turbo và không có tham số cường độ cảm xúc riêng. Audio được truyền trực tiếp theo luồng MP3 đã xác thực sau khi câu trả lời được lưu. Stream âm thanh bị hủy khi người dùng ngắt phát hoặc kết thúc cuộc gọi.
+
+Nguồn kỹ thuật [model card Apache-2.0](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo) và [SDK VieNeu](https://docs.vieneu.io/docs/sdk/overview/).
+
+## Cấu hình OpenAI Realtime tùy chọn
+
+Các mục dưới đây áp dụng khi đặt `PRACTICE_CALL_BACKEND=openai`.
+
 Chọn kịch bản, chọn **Gọi thoại** rồi bấm **Bắt đầu cuộc gọi** và cho phép dùng mic. Sau khi kết nối, tư vấn viên mở lời. Có thể nói tự nhiên, ngắt lời khách bằng giọng nói hoặc nút **Ngắt lời khách**, tắt mic, tắt tiếng khách và chọn mic nếu trình duyệt cung cấp nhiều thiết bị. Tab **Ghi chép hội thoại** hiển thị lời khách và lời tư vấn viên. **Kết thúc cuộc gọi** lưu bản chép và giữ phòng mở. **Kết thúc & chấm điểm** hoàn tất bản chép rồi chạy bộ chấm điểm hiện có.
 
 ## Cấu hình backend

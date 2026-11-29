@@ -11,9 +11,12 @@ import {
   Circle,
   Clock3,
   Plus,
+  Receipt,
   RefreshCw,
   X,
 } from 'lucide-react';
+import { practiceApi } from '../../../api/practiceApi';
+import { fmtScore } from '../../../utils/scoreFormat';
 import { salesCopilotApi } from '../../../api/salesCopilotApi';
 import { leadStages } from '../customerWorkspace/workspaceData';
 import { useAgendaResource } from './agendaResource';
@@ -49,15 +52,15 @@ const STAGE_LABELS = {
 };
 
 const STAGE_COLORS = {
-  won: '#1D1D1F',
-  deposit_process: '#2D2D2F',
-  negotiating: '#4A4A4C',
-  considering: '#6E6E73',
-  qualified: '#8E8E93',
-  discovery: '#AEAEB2',
-  new: '#D1D1D6',
-  needs_confirmation: '#8E8E93',
-  lost: '#E5E5EA',
+  won: 'var(--color-chart-primary)',
+  deposit_process: 'var(--color-primary-hover)',
+  negotiating: 'var(--color-gray-700)',
+  considering: 'var(--color-chart-secondary)',
+  qualified: 'var(--color-gray-500)',
+  discovery: 'var(--color-chart-tertiary)',
+  new: 'var(--color-gray-300)',
+  needs_confirmation: 'var(--color-gray-500)',
+  lost: 'var(--color-gray-200)',
 };
 const DASHBOARD_MODEL_IMAGES = {
   'VF 3': '/vehicles/official/vf-3.webp', 'VF 5': '/vehicles/official/vf-5.webp',
@@ -65,6 +68,71 @@ const DASHBOARD_MODEL_IMAGES = {
   'VF 8': '/vehicles/official/vf-8.webp', 'VF 9': '/vehicles/official/vf-9.webp',
   'VF Wild': '/vehicles/official/vf-wild.webp',
 };
+const DEFAULT_DASHBOARD_MODEL = VINFAST_SHOWCASE_MODELS.find((model) => model.key === 'VF 7');
+
+function DashboardVehicleShowcase({ selectedModel, modelInterest, onSelectModel, onBookTestDrive, onOpenPricing }) {
+  const featured = VINFAST_SHOWCASE_MODELS.find((model) => model.key === selectedModel) ?? DEFAULT_DASHBOARD_MODEL;
+  const specs = [
+    ['Quãng đường', featured.range],
+    ['Dung lượng pin', featured.battery],
+    ['Thời gian sạc', featured.charging],
+    ['Công suất', featured.power],
+  ];
+
+  return (
+    <section className="dashboard-product-hero" aria-label="Dòng xe nổi bật">
+      <div className="dashboard-product-stage">
+        <div className="dashboard-model-tabs" role="group" aria-label="Chọn dòng xe">
+          {VINFAST_SHOWCASE_MODELS.map((model) => {
+            const count = modelInterest?.find((item) => item.model === model.key)?.count ?? 0;
+            return (
+              <button
+                key={model.key}
+                type="button"
+                aria-label={`${model.name}, ${count} khách quan tâm`}
+                aria-current={featured.key === model.key || undefined}
+                aria-pressed={selectedModel === model.key}
+                onClick={() => onSelectModel(model.key)}
+              >
+                <span>{model.name.replace('VinFast ', '')}</span>
+                <span className="dashboard-model-interest">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="dashboard-product-visual">
+          <h2>{featured.key}</h2>
+          <img
+            className="dashboard-product-image"
+            src={DASHBOARD_MODEL_IMAGES[featured.key]}
+            alt={featured.name}
+          />
+        </div>
+        <div className="dashboard-product-copy">
+          <p className="dashboard-product-kicker">{featured.segment}</p>
+          <h3>{featured.name}</h3>
+          <p className="dashboard-product-description">{featured.tagline}</p>
+          <div className="dashboard-product-actions">
+            <button type="button" className="agenda-btn-solid" onClick={() => onBookTestDrive(featured.key)}>
+              <CalendarDays size={15} aria-hidden="true" /> Lái thử
+            </button>
+            <button type="button" className="agenda-btn-minimal" onClick={onOpenPricing}>
+              <Receipt size={15} aria-hidden="true" /> Xem bảng giá
+            </button>
+          </div>
+        </div>
+      </div>
+      <dl className="dashboard-product-specs" aria-label={`Thông số ${featured.name}`}>
+        {specs.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
 
 function getStageLabel(stageId) {
   if (STAGE_LABELS[stageId]) return STAGE_LABELS[stageId];
@@ -357,6 +425,24 @@ export function HomeShowroom({ onOpenCalendar, onOpenQueue, onCreateTask, creati
   );
 }
 
+function AppointmentList({ items, now, onCalendar }) {
+  if (!items.length) return <Empty>Hôm nay chưa có lịch hẹn.</Empty>;
+  return <div className="agenda-minimal-list">{items.map((item) => (
+    <button type="button" className="agenda-upcoming" key={item.id} onClick={() => onCalendar(item.starts_at)}>
+      <span className="agenda-upcoming-body">
+        <strong>{cleanDemoText(item.title)}</strong>
+        <small>
+          <Clock3 size={11} />{' '}
+          {formatTimeRange(item.starts_at, item.ends_at, now)} ·{' '}
+          {cleanDemoText(item.customer_name) || 'Cá nhân'}
+          {item.location ? ` · ${item.location}` : ''}
+        </small>
+      </span>
+      <ChevronRight size={14} className="agenda-upcoming-chevron" />
+    </button>
+  ))}</div>;
+}
+
 export function DashboardView({
   currentUser,
   active,
@@ -364,12 +450,16 @@ export function DashboardView({
   onEdit,
   onCustomer,
   onCalendar,
+  onBookTestDrive,
+  onOpenPricing,
+  onOpenRoleplay,
   focusedTask,
   onClearFocus,
 }) {
   const [filter, setFilter] = useState('today');
   const [page, setPage] = useState(1);
   const [days, setDays] = useState(7);
+  const [extraOpen, setExtraOpen] = useState(false);
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState('');
   const [showAllCustomers, setShowAllCustomers] = useState(false);
@@ -385,6 +475,14 @@ export function DashboardView({
     active
   );
   const data = resource.data;
+  const training = useAgendaResource(currentUser?.user_id, 'dashboard:training', () => practiceApi.getProgress(),
+    active && extraOpen && Boolean(currentUser?.user_id));
+  const upcomingAppointments = data?.upcoming_appointments ?? data?.upcoming_events ?? [];
+
+  function refreshDashboard() {
+    resource.reload();
+    if (extraOpen) training.reload();
+  }
 
   function changeFilter(value) {
     setFilter(value);
@@ -436,6 +534,7 @@ export function DashboardView({
   const visibleCustomers = showAllCustomers ? filteredCustomers : filteredCustomers.slice(0, 6);
   const totalCustomers = data?.customers?.length || 0;
   const workCounts = data?.portfolio_insights?.work_counts || {};
+  const urgentUnscheduled = (data?.unscheduled?.items || []).filter((item) => ['high', 'urgent'].includes(item.priority));
 
   const activityMax = Math.max(
     1,
@@ -458,7 +557,7 @@ export function DashboardView({
             className="agenda-btn-minimal"
             aria-label="Làm mới bảng điều khiển"
             disabled={resource.loading}
-            onClick={resource.reload}
+            onClick={refreshDashboard}
           >
             <RefreshCw size={13} strokeWidth={1.75} />
             <span>Làm mới</span>
@@ -482,31 +581,19 @@ export function DashboardView({
       {(resource.error || actionError) && (
         <div className="sw-error-banner" role="alert">
           {resource.error || actionError}
-          <button type="button" className="sw-text-button" onClick={resource.reload}>
+          <button type="button" className="sw-text-button" onClick={refreshDashboard}>
             Thử lại
           </button>
         </div>
       )}
 
-      <section className="dashboard-product-hero" aria-label="Dòng xe nổi bật">
-        <div className="dashboard-model-tabs">
-          {VINFAST_SHOWCASE_MODELS.map((model) => (
-            <button key={model.key} type="button" className={selectedModel === model.key ? 'is-active' : ''} onClick={() => setSelectedModel(model.key)}>
-              {model.name} <span>{(data?.model_interest || []).find((item) => item.model === model.key)?.count || 0}</span>
-            </button>
-          ))}
-        </div>
-        <div className="dashboard-product-copy">
-          <span className="dashboard-product-kicker">{VINFAST_SHOWCASE_MODELS.find((m) => m.key === selectedModel)?.segment || 'SUV điện cao cấp'}</span>
-          <h2>{VINFAST_SHOWCASE_MODELS.find((m) => m.key === selectedModel)?.name || 'VinFast VF 7'}</h2>
-          <p>Không gian rộng rãi, công nghệ thông minh và trải nghiệm lái đầy cảm hứng.</p>
-          <div className="dashboard-product-actions">
-            <button type="button" className="agenda-btn-solid" onClick={() => onCalendar()}><CalendarDays size={15} /> Lái thử</button>
-            <button type="button" className="agenda-btn-minimal" onClick={() => onCreate(data?.customers || [])}><Plus size={15} /> Báo giá</button>
-          </div>
-        </div>
-        <img className="dashboard-product-image" src={DASHBOARD_MODEL_IMAGES[selectedModel] || DASHBOARD_MODEL_IMAGES['VF 7']} alt="" />
-      </section>
+      <DashboardVehicleShowcase
+        selectedModel={selectedModel}
+        modelInterest={data?.model_interest}
+        onSelectModel={setSelectedModel}
+        onBookTestDrive={onBookTestDrive}
+        onOpenPricing={onOpenPricing}
+      />
 
       {!data && (
         <p className="agenda-empty" role="status">
@@ -579,7 +666,7 @@ export function DashboardView({
                   setCustomerQueueTab('priority');
                 }}
               >
-                <span className="agenda-kpi-label">Tổng cọc</span>
+                <span className="agenda-kpi-label">Ngân sách khách</span>
                 <div className="agenda-kpi-val">
                   <strong className="is-money">
                     {data?.kpis?.pipeline_budget_vnd > 0
@@ -621,7 +708,7 @@ export function DashboardView({
                   .map((item) => {
                     const pct = Math.max(4, (item.count / Math.max(1, totalCustomers)) * 100);
                     const isSelected = selectedStage === item.stage;
-                    const shade = STAGE_COLORS[item.stage] || '#1D1D1F';
+                    const shade = STAGE_COLORS[item.stage] || 'var(--color-chart-primary)';
                     return (
                       <button
                         type="button"
@@ -839,14 +926,14 @@ export function DashboardView({
                 ) : (
                   <div className="agenda-empty-work-fallback">
                     <Empty>Không có việc nào trong mục này.</Empty>
-                    {data?.unscheduled_urgent_tasks?.length > 0 && (
+                    {urgentUnscheduled.length > 0 && (
                       <div className="agenda-fallback-section">
                         <div className="agenda-fallback-header">
                           <strong>Việc gấp cần xếp lịch</strong>
-                          <span>({data.unscheduled_urgent_tasks.length})</span>
+                          <span>({urgentUnscheduled.length})</span>
                         </div>
                         <div className="agenda-minimal-list">
-                          {data.unscheduled_urgent_tasks.slice(0, 3).map(row)}
+                          {urgentUnscheduled.slice(0, 3).map(row)}
                         </div>
                       </div>
                     )}
@@ -881,7 +968,7 @@ export function DashboardView({
                   </div>
                 )}
 
-                {(data?.upcoming_events || []).length > 0 && (
+                {upcomingAppointments.length > 0 && (
                   <div className="agenda-upcoming-section">
                     <div className="agenda-upcoming-header">
                       <span>Lịch hẹn sắp tới</span>
@@ -889,27 +976,7 @@ export function DashboardView({
                         Xem lịch tuần <ArrowRight size={12} />
                       </button>
                     </div>
-                    <div className="agenda-minimal-list">
-                      {(data?.upcoming_events || []).slice(0, 3).map((item) => (
-                        <button
-                          type="button"
-                          className="agenda-upcoming"
-                          key={item.id}
-                          onClick={() => onCalendar(item.starts_at)}
-                        >
-                          <span className="agenda-upcoming-body">
-                            <strong>{cleanDemoText(item.title)}</strong>
-                            <small>
-                              <Clock3 size={11} />{' '}
-                              {formatTimeRange(item.starts_at, item.ends_at, now)} ·{' '}
-                              {cleanDemoText(item.customer_name) || 'Cá nhân'}
-                              {item.location ? ` · ${item.location}` : ''}
-                            </small>
-                          </span>
-                          <ChevronRight size={14} className="agenda-upcoming-chevron" />
-                        </button>
-                      ))}
-                    </div>
+                    <AppointmentList items={upcomingAppointments.slice(0, 3)} now={now} onCalendar={onCalendar} />
                   </div>
                 )}
               </section>
@@ -1004,6 +1071,26 @@ export function DashboardView({
                       </div>
                     ))}
                   </div>
+                </Panel>
+              </div>
+            </div>
+          </details>
+
+          <details className="agenda-analytics-accordion" onToggle={(event) => setExtraOpen(event.currentTarget.open)}>
+            <summary className="agenda-analytics-summary">
+              <span className="agenda-analytics-title"><CalendarDays size={16} /> Lịch hẹn hôm nay và tiến độ luyện tập</span>
+              <ChevronDown size={15} className="agenda-analytics-chevron" />
+            </summary>
+            <div className="agenda-analytics-body">
+              <div className="agenda-bottom-grid">
+                <Panel title="Lịch hẹn hôm nay" action={<button type="button" className="agenda-inline-link" onClick={() => onCalendar()}>Mở lịch</button>}>
+                  <AppointmentList items={data.today_appointments || []} now={now} onCalendar={onCalendar} />
+                </Panel>
+                <Panel title="Tiến độ luyện tập" action={<button type="button" className="agenda-inline-link" onClick={onOpenRoleplay}>Tiếp tục luyện tập</button>}>
+                  {training.error ? <p role="alert">{training.error} <button type="button" onClick={training.reload}>Thử lại</button></p>
+                    : training.data ? <p>{training.data.approved_sessions} phiên đã duyệt
+                      {training.data.overall_avg != null && <> · Trung bình {fmtScore(training.data.overall_avg)} / 3</>}</p>
+                    : <p role="status">Đang tải tiến độ…</p>}
                 </Panel>
               </div>
             </div>

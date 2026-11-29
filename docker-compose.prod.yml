@@ -36,6 +36,8 @@ services:
       PORT: 8000
       DATABASE_URL: postgresql://${POSTGRES_USER:-p043_prod}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-p043_prod}
       VECTOR_STORE_TYPE: pgvector
+      LIVE_REDIS_URL: ${LIVE_REDIS_URL:-}
+      LIVE_REDIS_CHANNEL: ${LIVE_REDIS_CHANNEL:-ai-sale:live}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?OPENROUTER_API_KEY is required in production}
       OPENROUTER_MODEL_NAME: ${OPENROUTER_MODEL_NAME:-google/gemini-2.0-flash-001}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-openrouter}

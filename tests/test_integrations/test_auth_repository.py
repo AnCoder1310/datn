@@ -103,3 +103,37 @@ async def test_expiry_is_enforced_on_read_and_cleanup_runs_when_creating_a_sessi
         assert connection.execute(select(repo._sessions.c.token_hash)).scalars().all() == [valid.token_hash]
     assert (await repo.user_for_session(valid.token_hash, now)).must_change_password
     repo._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_password_change_revokes_demo_password_and_stale_login(tmp_path):
+    from src.services.auth import InvalidCredentialsError
+
+    repo = SQLAuthRepository(f"sqlite:///{tmp_path / 'auth.db'}")
+    service = AuthService(repo)
+    previous = "DemoAdvisor123!"
+    replacement = "Mật khẩu mới đủ dài"
+    user = await service.create_advisor(username="advisor.demo", display_name="Sales", password=previous)
+    cached = await repo.user_by_username(user.username)
+    token, _ = await service.login(user.username, previous)
+
+    await service.change_password(user, previous, replacement)
+    for password in (previous, "advisor123456"):
+        with pytest.raises(InvalidCredentialsError):
+            await service.login(user.username, password)
+    with pytest.raises(AuthenticationRequiredError):
+        await service.current_user(token)
+    with pytest.raises(ValueError, match="differ"):
+        await service.change_password(user, replacement, replacement)
+
+    now = datetime.now(UTC)
+    stale_session = StoredSession(token_hash=service.hash_token("stale"), user_id=user.user_id,
+                                  created_at=now, expires_at=now + timedelta(hours=1))
+    assert not await repo.create_session(stale_session, expected_hash=cached.password_hash)
+    assert not await repo.update_password(
+        user.user_id, cached.password_hash, cached.password_salt, cached.password_iterations,
+        expected_hash=cached.password_hash,
+    )
+    _, current = await service.login(user.username, replacement)
+    assert not current.must_change_password
+    repo._engine.dispose()

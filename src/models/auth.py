@@ -38,6 +38,7 @@ class LoginRequest(BaseModel):
 
     username: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=1, max_length=1024)
+    remember_me: bool = True
 
     @field_validator("username")
     @classmethod
@@ -57,6 +58,8 @@ class CreateAdvisorRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=200)
     # Check length in the route so validation errors never echo a password.
     password: str
+    # Optional showrooms to join right away; the first one becomes the primary showroom.
+    showroom_ids: list[str] = Field(default_factory=list, max_length=20)
 
     @field_validator("username")
     @classmethod

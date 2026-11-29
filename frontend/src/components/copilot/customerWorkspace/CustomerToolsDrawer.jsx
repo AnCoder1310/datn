@@ -10,7 +10,7 @@ import { useWorkspaceClock } from './useCustomerWorkspace';
 import { ConversationSummary } from './ConversationIntelligence';
 
 export function Activities({ customer, onSourceClick }) {
-  return <section className="sw-activities"><h3>Mốc chăm sóc</h3><p className="sw-secondary">Sự kiện đã trích xuất từ hội thoại.</p>{!customer.events.length && <p className="sw-info-note">Chưa có mốc chăm sóc được lưu.</p>}<div className="sw-detail-timeline">{customer.events.map((event) => <div className="sw-activity" key={event.id}><small>{event.time}</small><strong>{event.text}</strong>{event.sourceMessageId ? <button type="button" className="sw-text-button" onClick={() => onSourceClick(event.sourceMessageId)}>Xem tin nguồn<ChevronRight size={12} /></button> : <small>Chưa có liên kết nguồn</small>}</div>)}</div></section>;
+  return <section className="sw-activities"><h3>Lịch sử chăm sóc</h3>{!customer.events.length && <p className="sw-info-note">Chưa có mốc chăm sóc được lưu.</p>}<div className="sw-detail-timeline">{customer.events.map((event) => <div className="sw-activity" key={event.id}><small>{event.time}</small><strong>{event.text}</strong>{event.sourceMessageId ? <button type="button" className="sw-text-button" onClick={() => onSourceClick(event.sourceMessageId)}>Xem tin nguồn<ChevronRight size={12} /></button> : null}</div>)}</div></section>;
 }
 
 export function MessageTaskSuggestionsPanel({ customer, suggestionState, onDismiss, onSaveBatch }) {
@@ -50,8 +50,10 @@ function SuggestedTaskEditor({ customer, suggestionState, onDismiss, onSaveBatch
       title: task.title || '',
       item_type: kind,
       priority: task.priority || 'medium',
-      start: localInput(task.starts_at) || fallback.start,
-      end: localInput(task.ends_at) || fallback.end,
+      start: localInput(task.starts_at) || (kind === 'appointment' ? '' : fallback.start),
+      end: localInput(task.ends_at) || (kind === 'appointment' ? '' : fallback.end),
+      scheduleNotice: task.schedule_notice,
+      alternatives: task.alternatives || [],
       location: task.location || (kind === 'appointment' ? 'Showroom VinFast' : ''),
       description: task.description || '',
       source_message_ids: task.source_message_ids || (suggestionState.message?.id ? [suggestionState.message.id] : []),
@@ -88,9 +90,21 @@ function SuggestedTaskEditor({ customer, suggestionState, onDismiss, onSaveBatch
     setSaving(true);
     setError('');
     try {
+      const appointments = selectedItems.filter(item => item.item_type === 'appointment');
+      for (const [index, item] of appointments.entries()) {
+        if (appointments.slice(index + 1).some(other => item.start < other.end && item.end > other.start)) {
+          throw new Error('Hai lịch hẹn đang chọn bị chồng lấn. Hãy đổi giờ trước khi lưu.');
+        }
+        try {
+          await salesCopilotApi.checkAppointmentSlot({ starts_at: toUTC(item.start), ends_at: toUTC(item.end) });
+        } catch (failure) {
+          updateItem(items.indexOf(item), { scheduleNotice: failure.message, alternatives: failure.detail?.alternatives || [] });
+          throw failure;
+        }
+      }
       if (!forceOverlap) {
         const foundConflicts = [];
-        for (const item of selectedItems) {
+        for (const item of selectedItems.filter(row => row.item_type !== 'appointment')) {
           try {
             const existing = await salesCopilotApi.getTaskOverlaps({
               starts_at: toUTC(item.start),
@@ -112,7 +126,7 @@ function SuggestedTaskEditor({ customer, suggestionState, onDismiss, onSaveBatch
           for (let j = i + 1; j < selectedItems.length; j += 1) {
             const a = selectedItems[i];
             const b = selectedItems[j];
-            if (a.start < b.end && a.end > b.start) {
+            if ((a.item_type !== 'appointment' || b.item_type !== 'appointment') && a.start < b.end && a.end > b.start) {
               foundConflicts.push({
                 newTitle: a.title,
                 existingTitle: `${b.title} (cùng đợt tạo)`,
@@ -181,6 +195,12 @@ function SuggestedTaskEditor({ customer, suggestionState, onDismiss, onSaveBatch
                 <label>Bắt đầu *<input type="datetime-local" required value={item.start} onChange={(e) => updateItem(idx, { start: e.target.value })} /></label>
                 <label>Kết thúc *<input type="datetime-local" required value={item.end} onChange={(e) => updateItem(idx, { end: e.target.value })} /></label>
               </div>
+              {item.scheduleNotice && <p role="status">{item.scheduleNotice}</p>}
+              {!!item.alternatives.length && <div className="sw-ai-task-actions">
+                {item.alternatives.map(slot => <button className="sw-secondary-button" key={slot.starts_at} type="button"
+                  onClick={() => updateItem(idx, { start: localInput(slot.starts_at), end: localInput(slot.ends_at),
+                    alternatives: [], scheduleNotice: '' })}>{formatDateTime(slot.starts_at)}</button>)}
+              </div>}
               <label>Địa điểm{item.item_type === 'appointment' ? ' *' : ''}<input type="text" maxLength={1000} value={item.location} onChange={(e) => updateItem(idx, { location: e.target.value })} /></label>
               <label>Ghi chú<textarea rows={2} maxLength={4000} value={item.description} onChange={(e) => updateItem(idx, { description: e.target.value })} /></label>
             </fieldset>

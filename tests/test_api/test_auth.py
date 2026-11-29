@@ -69,6 +69,7 @@ async def test_login_me_logout_cookie_flow(tmp_path):
         assert "httponly" in cookie
         assert "samesite=lax" in cookie
         assert "secure" not in cookie
+        assert "max-age=" in cookie
         auth_session = await client.get("/api/v1/auth/session")
         assert auth_session.status_code == 200
         assert auth_session.json()["authenticated"] is True
@@ -79,6 +80,21 @@ async def test_login_me_logout_cookie_flow(tmp_path):
         assert logout.status_code == 204
         assert logout.content == b""
         assert (await client.get("/api/v1/auth/me")).status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remember_me", [False, True])
+async def test_remember_me_controls_cookie_persistence(tmp_path, remember_me):
+    app = await build_test_app(tmp_path, secure_cookie=True)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test") as client:
+        login = await client.post("/api/v1/auth/login", json={
+            "username": "advisor.one", "password": "correct horse battery staple", "remember_me": remember_me,
+        })
+        assert login.status_code == 200
+        cookie = login.headers["set-cookie"].lower()
+        assert ("max-age=" in cookie) is remember_me
+        assert "httponly" in cookie and "secure" in cookie
+        assert (await client.get("/api/v1/auth/session")).json()["authenticated"] is True
 
 
 @pytest.mark.asyncio
@@ -142,3 +158,25 @@ async def test_only_manager_can_create_advisor_and_new_account_can_log_in(tmp_pa
             json={"username": "new.advisor", "password": "advisor independent secure password"},
         )
         assert relogin.json()["must_change_password"] is False
+
+
+@pytest.mark.asyncio
+async def test_manager_can_rename_active_advisor_without_editing_identity(tmp_path):
+    app = await build_test_app(tmp_path)
+    path = "/api/v1/auth/advisors/advisor-1"
+    async with (
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as manager,
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as advisor,
+    ):
+        data = {"display_name": " Tư vấn viên mới "}
+        assert (await manager.patch(path, json=data)).status_code == 401
+        assert (await advisor.post("/api/v1/auth/login", json={"username": "advisor.one", "password": "wrong"})).status_code == 401
+        assert (await advisor.post("/api/v1/auth/login", json={"username": "advisor.one", "password": "correct horse battery staple"})).status_code == 200
+        assert (await advisor.patch(path, json=data)).status_code == 403
+        assert (await manager.post("/api/v1/auth/login", json={"username": "manager.one", "password": "manager secure password"})).status_code == 200
+        assert (await manager.patch(path, json={"display_name": "  "})).status_code == 422
+        assert (await manager.patch(path, json=data | {"role": "manager"})).status_code == 422
+        assert (await manager.patch("/api/v1/auth/advisors/manager-1", json=data)).status_code == 404
+        changed = (await manager.patch(path, json=data)).json()
+        assert changed["display_name"] == "Tư vấn viên mới" and changed["username"] == "advisor.one"
+        assert (await advisor.get("/api/v1/auth/me")).json() == changed

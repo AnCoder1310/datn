@@ -1,3 +1,4 @@
+import { LIVE_EVENT } from '../../../realtime/client.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const cache = new Map();
@@ -41,8 +42,25 @@ export function useAgendaResource(owner, key, fetcher, active = true) {
     if (!active) return;
     void load();
     const refresh = () => { void load(true); };
+    let timer;
+    const live = ({ detail }) => {
+      const kind = detail.event_type;
+      const relevant = kind === 'live.ready' ||
+        (key.startsWith('appointment:') && (['crm.changed', 'agenda.changed'].includes(kind))) ||
+        (key === 'dashboard:training' && kind === 'practice.changed') ||
+        (key !== 'dashboard:training' && ['agenda.changed', 'lead.created', 'lead.transferred', 'crm.changed', 'chat.message'].includes(kind));
+      if (!relevant) return;
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 180);
+    };
     window.addEventListener(CHANGE_EVENT, refresh);
-    return () => { generation.current += 1; window.removeEventListener(CHANGE_EVENT, refresh); };
-  }, [load, active]);
+    window.addEventListener(LIVE_EVENT, live);
+    return () => {
+      clearTimeout(timer);
+      generation.current += 1;
+      window.removeEventListener(CHANGE_EVENT, refresh);
+      window.removeEventListener(LIVE_EVENT, live);
+    };
+  }, [load, active, key]);
   return { ...state, data: state.key === cacheKey ? state.data : cache.get(cacheKey)?.data, reload: () => load(true) };
 }

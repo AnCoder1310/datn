@@ -73,7 +73,7 @@ function SourceViewer({ onClose, citation, onOpenDocument }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'rgba(0, 0, 0, 0.6)',
+        backgroundColor: 'rgb(var(--color-shadow-rgb) / 0.6)',
         backdropFilter: 'blur(3px)',
         padding: 16,
       }}
@@ -86,7 +86,7 @@ function SourceViewer({ onClose, citation, onOpenDocument }) {
           maxHeight: '88vh',
           backgroundColor: 'var(--color-white)',
           borderRadius: 14,
-          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.25)',
+          boxShadow: '0 20px 50px rgb(var(--color-shadow-rgb) / 0.25)',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',

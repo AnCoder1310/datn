@@ -117,7 +117,7 @@ def build_rows(repo, owner, now):
     add_task(0, "Gọi xác nhận nhu cầu VF 5", today + timedelta(hours=9), today + timedelta(hours=9, minutes=30), customer=1, priority="high")
     add_task(1, "Tư vấn phương án sạc tại nhà", now - timedelta(minutes=15), now + timedelta(minutes=30), customer=3, status="in_progress", priority="high")
     add_task(2, "Hẹn tư vấn VF 8", now + timedelta(minutes=45), now + timedelta(minutes=105), customer=5, kind="appointment", priority="high")
-    add_task(3, "Họp chuẩn bị nội dung tư vấn", now + timedelta(minutes=75), now + timedelta(minutes=120), kind="appointment")
+    add_task(3, "Họp chuẩn bị nội dung tư vấn", now + timedelta(minutes=105), now + timedelta(minutes=150), kind="appointment")
     add_task(4, "Rà soát hồ sơ cuối ngày", today + timedelta(hours=23, minutes=30), today + timedelta(days=1, minutes=45))
     add_task(5, "Tổng hợp tài liệu chuyển ca", today - timedelta(minutes=30), today + timedelta(minutes=45), priority="low")
     for index in range(14):

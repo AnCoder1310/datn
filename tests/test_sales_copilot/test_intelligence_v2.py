@@ -1,7 +1,7 @@
 """Offline acceptance tests: immutable versions, approvals and fail-closed PII."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -697,3 +697,61 @@ async def test_history_rejects_partial_results_when_one_chunk_fails(crm, monkeyp
         await engine.chat(cid, "sales", None, "Khách nhắc VF 6 mấy lần?")
     assert model.await_count == 2
     assert engine.store.chats(cid) == []
+
+
+@pytest.mark.asyncio
+async def test_customer_360_proposal_requires_explicit_intent_and_confirmation(crm, monkeypatch):
+    repo, cid, conv, _ = crm
+    inquiry = repo.add_message(conv, "customer", "VF 7 lái thử ở đâu?")
+    request = repo.add_message(conv, "customer", "Tôi muốn đặt lịch lái thử VF 7 tại Sunrise.")
+    event_input = {"event_type": "appointment", "activity_kind": "test_drive", "actor": "customer"}
+    mock_analysis(monkeypatch, Extraction(events=[
+        Event(**event_input, action="Hỏi về lái thử", evidence=[{"message_id": inquiry.id, "quote": inquiry.content}]),
+        Event(**event_input, action="Lái thử VF 7", starts_at="2026-12-01T15:00:00+07:00",
+              ends_at="2026-12-01T16:00:00+07:00", location="Sunrise",
+              evidence=[{"message_id": request.id, "quote": request.content}]),
+    ]))
+    engine = IntelligenceEngine(repo)
+    await engine.analyze(conv, "sales")
+    proposal, = engine.store.proposals(cid)
+    assert proposal["customer_request"]["conversation_id"] == conv
+    assert proposal["customer_request"]["message_id"] == request.id
+    assert proposal["starts_at"] is None and proposal["ends_at"] is None
+    assert proposal["location"] == "Sunrise" and proposal["vehicle"] == "VF 7"
+    assert not repo.list_tasks_for_customer(cid)
+    changes = {"starts_at": "2026-12-01T15:00:00+07:00", "ends_at": "2026-12-01T16:00:00+07:00"}
+    with pytest.raises(LookupError):
+        engine.store.review(cid, "another-sales", proposal["id"], True, changes)
+    with pytest.raises(ValueError, match="Hãy xác nhận"):
+        engine.store.review(cid, "sales", proposal["id"], True, {})
+    engine.store.review(cid, "sales", proposal["id"], True, changes)
+    engine.store.review(cid, "sales", proposal["id"], True, changes)
+    appointment, = repo.list_tasks_for_customer(cid)
+    assert appointment["source_message_ids"] == [request.id]
+    assert appointment["starts_at"] == "2026-12-01T08:00:00+00:00"
+    assert appointment["ends_at"] == "2026-12-01T09:00:00+00:00"
+    assert appointment["conversation_id"] == conv
+    agenda = SalesAgendaService(repo)
+    assert agenda.calendar("sales", date(2026, 12, 1))["items"][0]["id"] == appointment["id"]
+    assert agenda.dashboard("sales", now=datetime(2026, 12, 1, 7, tzinfo=UTC))["today_appointments"][0]["id"] == appointment["id"]
+
+
+@pytest.mark.asyncio
+async def test_analysis_cannot_publish_after_customer_is_transferred(crm, monkeypatch):
+    repo, customer_id, conv, msg = crm
+    mock_analysis(monkeypatch, Extraction(events=[event("evaluating", msg)]))
+    engine = IntelligenceEngine(repo)
+    first = await engine.analyze(conv, "sales")
+    repo.add_message(conv, "customer", "Tôi muốn xem màu đỏ.")
+    original = CustomerPII.ask
+
+    async def transfer_during_analysis(self, system, payload, schema):
+        if schema is Recap:
+            repo.transfer_customer(customer_id, "sales", "new-sales", actor_id="manager")
+        return await original(self, system, payload, schema)
+
+    monkeypatch.setattr(CustomerPII, "ask", transfer_during_analysis)
+    with pytest.raises(LookupError):
+        await engine.analyze(conv, "sales")
+    assert engine.store.analysis(customer_id)["analysis_id"] == first["analysis_id"]
+    assert engine.store.status(customer_id)["pending_message_count"] == 1

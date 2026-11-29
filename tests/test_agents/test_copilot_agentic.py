@@ -167,6 +167,22 @@ async def test_complex_graph_adds_only_planner(monkeypatch, offline):
 
 
 @pytest.mark.asyncio
+async def test_complex_customer_lookup_uses_validated_local_plan_after_provider_timeout(monkeypatch, offline):
+    model = scripted(monkeypatch, [intake("complex"), TimeoutError(), generated(), checked()])
+    result = await copilot_agent.ainvoke(
+        {"query": "VF 5 NEDC?", "customer_context": "Khách đang hỏi về quãng đường của VF 5."}
+    )
+
+    assert result["final_response"].status == "answered"
+    assert result["final_response"].answer.endswith("[C1]")
+    assert result["search_plan"].searches[0].requirement_ids == ["R1"]
+    assert result["runtime"].provider_retries == 0
+    assert [p["output_contract"] for p in model.payloads] == [
+        "IntakeDecision", "SearchPlan", "GeneratedAnswer", "StructuredGroundingReview",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_missing_customer_preferences_cannot_hide_known_factual_comparison(monkeypatch, offline):
     decision = intake("clarify")
     decision.update(
@@ -356,7 +372,14 @@ async def test_forged_citation_cannot_be_approved_by_checker(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_provider_retry_is_shared_across_nodes(monkeypatch):
-    model = scripted(monkeypatch, [ConnectionError("offline"), generated(), ConnectionError("offline")])
+    from httpx import Request
+    from langchain_openai.chat_models.base import OpenAIConnectionError, OpenAITimeoutError
+
+    request = Request("POST", "https://example.com/v1/chat/completions")
+    model = scripted(
+        monkeypatch,
+        [OpenAIConnectionError(request=request), generated(), OpenAITimeoutError(request=request)],
+    )
     state = draft_state()
     await model_io._invoke_json(state, "system", {}, GeneratedAnswer)
     with pytest.raises(CopilotDependencyError):

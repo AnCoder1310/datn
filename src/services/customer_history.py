@@ -146,17 +146,20 @@ async def model_answer(pii, query, messages, prior_chat):
 
 
 async def answer_history(store, customer_id, advisor_id, analysis_id, query):
-    customer = store.authorize(customer_id, advisor_id)
-    head = store.head(customer_id)
-    if analysis_id is None and head["analysis_id"]:
-        status = store.status(customer_id)
-        if not status["pending_message_count"] and not status["requires_reanalysis"]:
-            analysis_id = status["analysis_id"]
-    if analysis_id:
-        analysis = store.analysis(customer_id, analysis_id)
-        messages = analysis.get("messages", [])
-    else:
-        messages = store.all_messages(customer_id, limit=_LIVE_HISTORY_LIMIT)
+    with store.repo.customer_read(customer_id, advisor_id) as conn:
+        customer = store.repo.get_customer(customer_id, connection=conn)
+        head = store.head(customer_id, conn)
+        if analysis_id is None and head["analysis_id"]:
+            status = store.status(customer_id, conn)
+            if not status["pending_message_count"] and not status["requires_reanalysis"]:
+                analysis_id = status["analysis_id"]
+        if analysis_id:
+            analysis = store.analysis(customer_id, analysis_id, conn)
+            messages = analysis.get("messages", [])
+            prior_chat = store.model_chats(customer_id, analysis_id, conn)
+        else:
+            messages = store.all_messages(customer_id, conn, limit=_LIVE_HISTORY_LIMIT)
+            prior_chat = []
     if not messages:
         raise HistoryUnavailableError("Chưa có tin nhắn để trả lời câu hỏi lịch sử.")
 
@@ -166,7 +169,6 @@ async def answer_history(store, customer_id, advisor_id, analysis_id, query):
     if result is None:
         try:
             pii = CustomerPII(head["pii_mapping"], customer_id=customer_id)
-            prior_chat = store.model_chats(customer_id, analysis_id) if analysis_id else []
             context = {"messages": messages, "query": query, "chat_context": prior_chat}
             pii.private_payload(context)
             masked = pii.private_payload(context)

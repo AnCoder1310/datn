@@ -7,8 +7,8 @@ from src.agents.roleplay.scenario_loader import (
     ScenarioDatasetError,
     ScenarioNotFoundError,
     ScenarioRepository,
-    _voice_gender_from_name,
 )
+from src.agents.roleplay.voice_selector import persona_gender
 
 SCENARIOS = Path("data/scenarios/scenarios.json")
 
@@ -54,7 +54,7 @@ def test_public_summaries_do_not_expose_private_scenario_fields():
 
 
 def test_voice_gender_is_not_guessed_for_ambiguous_customer_title():
-    assert _voice_gender_from_name("Bác Minh") is None
+    assert persona_gender({"name": "Bác Minh"}) is None
 
 
 def test_unknown_scenario_has_a_domain_specific_error():

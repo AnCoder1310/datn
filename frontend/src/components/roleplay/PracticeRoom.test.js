@@ -122,7 +122,7 @@ for (const name of ['loadHistory', 'handleStartScenario', 'openAttempt']) {
       let notice;
       const reject = async () => { throw error; };
       const scope = {
-        apiErrorNotice, scenarios: [{ scenario_id: 's' }], starting: false,
+        apiErrorNotice, scenarios: [{ scenario_id: 's' }], starting: false, attemptRequest: { current: null }, setTargetError() {}, setSourceSelection() {},
         practiceApi: { getHistory: reject, startSession: reject, getAttempt: reject },
         setNotice: (value) => { notice = value; },
         setHistoryError: (value) => { message = value; },

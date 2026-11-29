@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from .contracts import ScenarioContract
 from .prompts import CUSTOMER_PROMPT_VERSION, CUSTOMER_SYSTEM_PROMPT
 from .state import RoleplayMessage, RoleplayState
+from .voice_emotion import EmotionProposal, VoiceEmotion
 
 CustomerTurnMode = Literal["response"]
 logger = logging.getLogger(__name__)
@@ -116,6 +117,10 @@ class CustomerModelOutput(BaseModel):
         return normalized
 
 
+class VoiceCustomerModelOutput(CustomerModelOutput):
+    emotion_proposal: EmotionProposal | None = None
+
+
 class CustomerTurnModel(Protocol):
     """Provider-independent structured-output model contract."""
 
@@ -138,6 +143,7 @@ class CustomerTurn:
     accepted_next_step: bool = False
     accepted_outcome_id: str | None = None
     disclosed_fact_keys: tuple[str, ...] = ()
+    emotion_proposal: EmotionProposal | None = None
 
 
 class CustomerAgent:
@@ -162,6 +168,7 @@ class CustomerAgent:
         *,
         mode: CustomerTurnMode,
         consider_next_step: bool = False,
+        emotion: VoiceEmotion | None = None,
     ) -> CustomerTurn:
         if state.scenario_id != scenario.scenario_id:
             raise CustomerResponseError("state and scenario identifiers do not match")
@@ -191,6 +198,8 @@ class CustomerAgent:
 
         context = self._build_context(scenario, state, mode=mode)
         context["consider_next_step"] = consider_next_step
+        if emotion is not None:
+            context["customer_emotion"] = emotion.prompt_context()
         if consider_next_step and self.focus_objection_id(state) is None:
             context["active_objections"] = []
         for attempt in range(2):
@@ -205,7 +214,13 @@ class CustomerAgent:
                     ),
                     context=context,
                 )
-                output = CustomerModelOutput.model_validate(raw_output)
+                if emotion is not None:
+                    values = raw_output.model_dump() if isinstance(raw_output, CustomerModelOutput) else raw_output
+                    output = VoiceCustomerModelOutput.model_validate(values)
+                    cleaned = re.sub(r"\[(?:cười|thở dài|hắng giọng)\]", "", output.reply, flags=re.IGNORECASE).strip()
+                    output = VoiceCustomerModelOutput.model_validate({**output.model_dump(), "reply": cleaned})
+                else:
+                    output = CustomerModelOutput.model_validate(raw_output)
             except (ValidationError, TypeError, ValueError) as exc:
                 raise CustomerResponseError(f"invalid customer response: {exc}") from exc
 
@@ -249,6 +264,7 @@ class CustomerAgent:
             ),
             disclosed_fact_keys=tuple(rule.fact_key for rule in pending),
             raised_objection_id=raised_id,
+            emotion_proposal=output.emotion_proposal if isinstance(output, VoiceCustomerModelOutput) else None,
             accepted_next_step=output.accepted_next_step,
             accepted_outcome_id=(
                 self.validated_outcome_id(output.accepted_outcome_id, scenario, state)

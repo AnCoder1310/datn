@@ -17,23 +17,19 @@ import {
 import { salesCopilotApi } from '../../api/salesCopilotApi';
 import { VINFAST_SHOWCASE_MODELS } from '../../data/vehicleShowcaseData';
 
-const TIME_SLOTS = [
-  'Hôm nay — Chiều 14:30',
-  'Ngày mai — Sáng 09:30',
-  'Ngày mai — Chiều 15:00',
-  'Thứ Bảy tuần này — 09:00',
-  'Thứ Bảy tuần này — 14:30',
-  'Chủ Nhật tuần này — 10:00',
-];
+const vietnamDateTime = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short',
+});
 
-export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm }) {
+export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm, initialModel = 'VF 7', openConversationLabel = 'Mở hội thoại trong CRM' }) {
   const [showrooms, setShowrooms] = useState([]);
   const [showroomsLoading, setShowroomsLoading] = useState(true);
-  const [selectedModel, setSelectedModel] = useState('VF 7');
+  const [selectedModel, setSelectedModel] = useState(initialModel);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [showroom, setShowroom] = useState('');
-  const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[1]);
+  const [timeSlot, setTimeSlot] = useState('');
+  const selectedShowroom = showrooms.find((item) => item.id === showroom);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -48,9 +44,9 @@ export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm }) {
     salesCopilotApi.getPublicShowrooms()
       .then((items) => {
         if (cancelled) return;
-        const values = (Array.isArray(items) ? items : []).map((item) => item.name || item.address).filter(Boolean);
+        const values = (Array.isArray(items) ? items : []).filter((item) => item.id && item.name);
         setShowrooms(values);
-        setShowroom((current) => current || values[0] || '');
+        setShowroom((current) => current || values[0]?.id || '');
       })
       .catch(() => {
         if (!cancelled) setShowrooms([]);
@@ -77,8 +73,8 @@ export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm }) {
         name: fullName.trim(),
         phone: normalizedPhone,
         model: selectedModel,
-        location: showroom,
-        preferred_date: timeSlot,
+        showroom_id: selectedShowroom?.id,
+        preferred_date: timeSlot ? `${timeSlot}:00+07:00` : null,
         notes: notes.trim(),
       });
       setSuccessResult(res);
@@ -119,7 +115,7 @@ export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm }) {
             </div>
             <h2>Đăng ký lái thử thành công!</h2>
             <p className="vf-success-desc">
-              Hệ thống đã ghi nhận nhu cầu và chuyển tới tư vấn viên phù hợp tại showroom bạn chọn.
+              VinFast đã nhận yêu cầu. Tư vấn viên sẽ liên hệ để xác nhận lịch lái thử.
             </p>
 
             <div className="vf-success-summary-box">
@@ -133,11 +129,11 @@ export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm }) {
               </div>
               <div className="vf-summary-row">
                 <span>Địa điểm:</span>
-                <strong>{showroom}</strong>
+                <strong>{selectedShowroom?.name || 'Showroom VinFast'}</strong>
               </div>
               <div className="vf-summary-row">
-                <span>Thời gian hẹn:</span>
-                <strong>{timeSlot}</strong>
+                <span>Thời gian mong muốn</span>
+                <strong>{timeSlot ? timeSlot.replace('T', ' ') : 'Sắp xếp khi tư vấn'}</strong>
               </div>
               {(successResult?.advisor_name || successResult?.assigned_advisor_name) && (
                 <div className="vf-summary-row">
@@ -155,10 +151,10 @@ export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm }) {
 
             {error && <p className="vf-portal-error-banner" role="alert">{error}</p>}
             <div className="vf-success-actions">
-              <button
+              {successResult.conversation_id && <button
                 type="button"
                 className="vf-btn-view-crm"
-                disabled={openingLead}
+                disabled={openingLead || !successResult.conversation_id}
                 onClick={async () => {
                   if (!onOpenLeadInCrm) {
                     onBack();
@@ -178,8 +174,8 @@ export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm }) {
                 }}
               >
                 <Compass size={16} />
-                <span>{openingLead ? 'Đang mở hội thoại…' : 'Mở hội thoại trong CRM'}</span>
-              </button>
+                <span>{openingLead ? 'Đang mở hội thoại…' : openConversationLabel}</span>
+              </button>}
 
               <button
                 type="button"
@@ -247,6 +243,7 @@ export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm }) {
                         key={m.id}
                         type="button"
                         className={`vf-portal-model-pill ${m.key === selectedModel ? 'is-active' : ''}`}
+                        aria-pressed={m.key === selectedModel}
                         onClick={() => setSelectedModel(m.key)}
                       >
                         {m.key}
@@ -304,10 +301,8 @@ export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm }) {
                       value={showroom}
                       onChange={(e) => setShowroom(e.target.value)}
                     >
-                      {showrooms.map((s, idx) => (
-                        <option key={idx} value={s}>
-                          {s}
-                        </option>
+                      {showrooms.map((item) => (
+                        <option key={item.id} value={item.id}>{item.name}</option>
                       ))}
                     </select>
                     {showroomsLoading && <small className="vf-field-hint">Đang tải showroom khả dụng…</small>}
@@ -318,17 +313,10 @@ export function PublicTestDrivePortal({ onBack, onOpenLeadInCrm }) {
                     <label htmlFor="pf-time">
                       <Clock size={14} /> Thời gian lái thử mong muốn
                     </label>
-                    <select
-                      id="pf-time"
-                      value={timeSlot}
-                      onChange={(e) => setTimeSlot(e.target.value)}
-                    >
-                      {TIME_SLOTS.map((t, idx) => (
-                        <option key={idx} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
+                    <input id="pf-time" type="datetime-local" value={timeSlot}
+                      min={vietnamDateTime.format(new Date()).replace(' ', 'T')}
+                      onChange={(e) => setTimeSlot(e.target.value)} />
+                    <small className="vf-field-hint">Giờ Việt Nam. Tư vấn viên sẽ xác nhận khung giờ với bạn.</small>
                   </div>
 
                   <div className="vf-form-group">

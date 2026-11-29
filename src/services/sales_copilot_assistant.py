@@ -4,7 +4,7 @@ import re
 from uuid import uuid4
 
 from src.config import get_settings
-from src.integrations.customer_intelligence_store import IntelligenceStore
+from src.integrations.customer_intelligence_store import AnalysisConflictError, IntelligenceStore
 from src.knowledge.retrieval_service import get_retrieval_service
 from src.models.customer_intelligence import DraftAnswer
 from src.models.sales_copilot import MessageDraftResponse, SenderRole
@@ -130,22 +130,22 @@ class SalesCopilotAssistant:
         if not get_settings().sales_intelligence_v2_enabled:
             raise ValueError("Customer Intelligence mới chưa được bật.")
         repo = self.repository
-        customer_id = repo.owned_conversation(conversation_id, advisor_id)["customer_id"]
-        store = IntelligenceStore(repo)
-        store.authorize(customer_id, advisor_id)
-        head = store.head(customer_id)
-        pii = CustomerPII(head["pii_mapping"], customer_id=customer_id)
         from src.services.sales_conversation_service import SalesConversationService
 
-        detail = SalesConversationService(repo).get_conversation_details(conversation_id, message_limit=1)
+        store = IntelligenceStore(repo)
+        with repo.conversation_read(conversation_id, advisor_id) as conn:
+            detail = SalesConversationService(repo).get_conversation_details(conversation_id, 1, connection=conn)
+            customer_id = detail.customer_id
+            head = store.head(customer_id, conn)
+            all_messages = repo.list_messages(
+                conversation_id, limit=12, sender_roles=(SenderRole.CUSTOMER, SenderRole.SALES), connection=conn,
+            )
+        pii = CustomerPII(head["pii_mapping"], customer_id=customer_id)
         confirmed = {
             f["field"]: f["value"]
             for f in detail.profile.get("facts", [])
             if f.get("verification_status") == "confirmed"
         }
-        all_messages = repo.list_messages(
-            conversation_id, limit=12, sender_roles=(SenderRole.CUSTOMER, SenderRole.SALES),
-        )
         messages = all_messages[-6:]
         if not messages or messages[-1].sender_role != "customer":
             raise ValueError("Chưa có tin nhắn mới từ khách hàng cần trả lời.")
@@ -207,7 +207,14 @@ class SalesCopilotAssistant:
             sources=unique_sources,
             based_on_message_seq=max(detail.last_message_seq, all_messages[-1].seq),
         )
-        # Persist any new identifiers with optimistic concurrency before saving the draft.
-        store.save_mapping(customer_id, pii, head)
-        repo.save_recommendation_or_draft(conversation_id, "draft", response.model_dump(mode="json"))
+        with repo.engine.begin() as conn:
+            repo.lock_chat(conn, conversation_id)
+            repo.owned_conversation(conversation_id, advisor_id, connection=conn)
+            saved = repo.get_latest_recommendation(conversation_id, "draft", connection=conn) or {}
+            saved_seq = saved.get("based_on_message_seq")
+            if isinstance(saved_seq, int) and saved_seq > response.based_on_message_seq:
+                raise AnalysisConflictError("Đã có bản nháp cho lượt mới hơn. Hãy mở lại bản nháp.")
+            store.save_mapping(customer_id, pii, head, connection=conn)
+            repo.save_recommendation_or_draft(conversation_id, "draft", response.model_dump(mode="json"),
+                                              connection=conn)
         return response

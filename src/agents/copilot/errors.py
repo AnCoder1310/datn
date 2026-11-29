@@ -8,3 +8,7 @@ class CopilotModelOutputError(CopilotDependencyError):
 
     def __init__(self):
         super().__init__("model output contract invalid")
+
+
+class CopilotProviderTimeout(CopilotDependencyError):
+    """The provider did not respond within the model call's budget."""

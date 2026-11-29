@@ -148,8 +148,8 @@ function PdfDrawer({ doc, onClose }) {
   </div>;
 }
 
-export function KnowledgeView({ sourceDocumentId, sourceReference }) {
-  const [tab, setTab] = useState('vehicles');
+export function KnowledgeView({ sourceDocumentId, sourceReference, initialTab = 'vehicles' }) {
+  const [tab, setTab] = useState(initialTab);
   const [query, setQuery] = useState('');
   const [selectedVehicle, setSelectedVehicle] = useState(null);
   const [selectedDocument, setSelectedDocument] = useState(null);

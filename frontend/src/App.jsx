@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Header } from './components/layout/Header';
-import { NotificationDrawer } from './components/layout/NotificationDrawer';
+import { NotificationBell, NotificationDrawer } from './components/layout/NotificationDrawer';
+import { liveClient } from './realtime/client';
+import { useLiveEvent } from './realtime/useLiveEvent';
+import { useNotifications } from './realtime/useNotifications';
+import { CustomerPortalChat } from './components/public/CustomerPortalChat';
 import { CopilotView } from './components/copilot/CopilotView';
 import { RoleplayView } from './components/roleplay/RoleplayView';
 import { KnowledgeView } from './components/knowledge/KnowledgeView';
@@ -40,11 +44,16 @@ export function App() {
   const [scenarioReloadToken, setScenarioReloadToken] = useState(0);
   const [sourceDocumentId, setSourceDocumentId] = useState(null);
   const [sourceReference, setSourceReference] = useState(null);
-  const [notifications, setNotifications] = useState([]);
+  const [knowledgeTab, setKnowledgeTab] = useState('vehicles');
+  const [testDriveModel, setTestDriveModel] = useState(undefined);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [busyPresence, setBusyPresence] = useState(false);
   const [copilotQuery, setCopilotQuery] = useState('');
   const [copilotOpened, setCopilotOpened] = useState(true);
   const [crmTarget, setCrmTarget] = useState(null);
+  const [customerTarget, setCustomerTarget] = useState(null);
+  const [managerTarget, setManagerTarget] = useState(null);
+  const [practiceTarget, setPracticeTarget] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
     async function restoreSession() {
@@ -71,6 +80,21 @@ export function App() {
 
   const ownerId = currentUser?.user_id;
   const role = currentUser?.role;
+  const liveOwner = authStatus === 'authenticated' && !currentUser?.must_change_password ? ownerId : null;
+  const notifications = useNotifications(liveOwner, isNotifOpen);
+
+  useEffect(() => {
+    if (!liveOwner) return undefined;
+    liveClient.start(liveOwner);
+    return () => liveClient.stop();
+  }, [liveOwner]);
+
+  useEffect(() => {
+    if (liveOwner && role === 'advisor') {
+      liveClient.setActivity(busyPresence ? 'busy' : currentTab === 'copilot' && copilotStartPage === 'customers' ? 'conversation' : 'available');
+    }
+  }, [liveOwner, role, currentTab, copilotStartPage, busyPresence]);
+
   useEffect(() => {
     if (authStatus !== 'authenticated' || role !== 'advisor') return;
     const controller = new AbortController();
@@ -89,8 +113,8 @@ export function App() {
     return () => controller.abort();
   }, [authStatus, ownerId, role, scenarioReloadToken]);
 
-  const handleLogin = async (username, password) => {
-    const user = await authApi.login(username, password);
+  const handleLogin = async (username, password, rememberMe) => {
+    const user = await authApi.login(username, password, rememberMe);
     setCurrentUser(user);
     setAuthStatus('authenticated');
     notifyAgendaChange();
@@ -99,7 +123,7 @@ export function App() {
       setCurrentTab('copilot');
       setCopilotOpened(true);
     } else {
-      setCurrentTab('manager');
+      setCurrentTab(user.role === 'manager' ? 'manager' : 'portal');
     }
   };
 
@@ -114,12 +138,23 @@ export function App() {
     setCopilotOpened(false);
     setCopilotQuery('');
     setCrmTarget(null);
+    setCustomerTarget(null);
+    setManagerTarget(null);
+    setPracticeTarget(null);
+    setBusyPresence(false);
     setSourceDocumentId(null);
     setSourceReference(null);
-    setNotifications([]);
     setIsNotifOpen(false);
     notifyAgendaChange();
   };
+
+  useLiveEvent(({ event_type }) => {
+    if (event_type === 'live.identity_changed') {
+      clearSession();
+      setAuthStatus('checking');
+      setSessionRetry((value) => value + 1);
+    }
+  });
 
   const handleLogout = async () => {
     await authApi.logout();
@@ -139,21 +174,36 @@ export function App() {
     clearSession();
   };
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
-
-  const handleMarkAllRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  };
-
-  const handleSelectNotification = (item) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === item.id ? { ...n, read: true } : n))
-    );
-    if (item.link) {
-      setCurrentTab(item.link);
-      if (item.link === 'copilot') setCopilotOpened(true);
+  const handleSelectNotification = async (item) => {
+    if (!item.read_at && !await notifications.mark(item.id)) return;
+    setIsNotifOpen(false);
+    const conversationId = item.payload?.conversation_id;
+    if (role === 'customer') {
+      setCustomerTarget({ conversationId, appointments: item.notification_type === 'appointment', appointmentId: item.payload?.task_id });
+    } else if (role === 'manager') {
+      setManagerTarget({ page: item.notification_type === 'assignment' ? 'assignments' : 'reports' });
+    } else if (conversationId) {
+      setCrmTarget({ conversationId, nonce: Date.now() });
+      setCopilotStartPage('customers');
+      setCopilotOpened(true);
+      setCurrentTab('copilot');
+    } else if (['assignment', 'roleplay_result'].includes(item.notification_type)) {
+      setPracticeTarget({ sessionId: item.payload?.session_id });
+      setCurrentTab('roleplay');
+    } else if (item.notification_type === 'appointment') {
+      setCrmTarget(null);
+      setCopilotStartPage('calendar');
+      setCopilotNavigation((value) => value + 1);
+      setCurrentTab('copilot');
     }
   };
+
+  const drawer = <NotificationDrawer
+    isOpen={isNotifOpen} onClose={() => setIsNotifOpen(false)} notifications={notifications.items}
+    count={notifications.count} more={notifications.more} error={notifications.error}
+    unreadOnly={notifications.unreadOnly} onFilter={notifications.setUnreadOnly} onRetry={notifications.reload}
+    onMore={notifications.next} onMarkAllRead={() => notifications.mark()} onSelectNotification={handleSelectNotification}
+  />;
 
   if (authStatus === 'checking' || authStatus === 'unavailable') {
     return (
@@ -175,7 +225,10 @@ export function App() {
   }
 
   if (authStatus === 'anonymous') {
-    return <LoginView onLogin={handleLogin} />;
+    return <LoginView onLogin={handleLogin} onRegisterCustomer={async (username, displayName, password) => {
+      await authApi.registerCustomer(username, displayName, password);
+      await handleLogin(username, password, false);
+    }} />;
   }
 
   if (currentUser?.must_change_password) {
@@ -188,14 +241,22 @@ export function App() {
     );
   }
 
-  // MÀN HÌNH QUẢN LÝ
-  if (currentUser?.role === 'manager') {
-    return (
-      <ManagerReviewView
-        currentUser={currentUser}
-        onLogout={handleLogout}
-      />
-    );
+  const notificationButton = <NotificationBell count={notifications.count} onOpen={() => setIsNotifOpen(true)} />;
+
+  if (role === 'manager') {
+    return <>
+      <ManagerReviewView currentUser={currentUser} onLogout={handleLogout} notificationButton={notificationButton} target={managerTarget} />
+      {drawer}
+    </>;
+  }
+
+  if (role === 'customer') {
+    return <>
+      <CustomerPortalChat key={ownerId} currentUser={currentUser} onLogout={handleLogout}
+        onUpdateProfile={handleUpdateProfile} onChangePassword={handleChangePassword}
+        notificationButton={notificationButton} target={customerTarget} />
+      {drawer}
+    </>;
   }
 
   const advisorProfile = {
@@ -219,6 +280,8 @@ export function App() {
             return;
           }
           setCurrentTab(tab);
+          if (tab === 'portal') setTestDriveModel(undefined);
+          if (tab === 'knowledge') setKnowledgeTab('vehicles');
           if (tab === 'copilot') {
             setCrmTarget(null);
             setCopilotStartPage('dashboard');
@@ -227,8 +290,7 @@ export function App() {
           }
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        unreadCount={unreadCount}
-        hasNotifications={notifications.length > 0}
+        unreadCount={notifications.count}
         onOpenNotifications={() => setIsNotifOpen(true)}
         advisorProfile={advisorProfile}
         onLogout={handleLogout}
@@ -246,9 +308,23 @@ export function App() {
               navigationKey={copilotNavigation}
               startPage={copilotStartPage}
               onNavigatePage={setCopilotStartPage}
+              onOpenRoleplay={() => setCurrentTab('roleplay')}
+              onBookTestDrive={(model) => {
+                setTestDriveModel(model);
+                setCurrentTab('portal');
+                window.scrollTo(0, 0);
+              }}
+              onOpenPricing={() => {
+                setSourceDocumentId(null);
+                setSourceReference(null);
+                setKnowledgeTab('fees');
+                setCurrentTab('knowledge');
+                window.scrollTo(0, 0);
+              }}
               onOpenDocument={(documentId, reference = null) => {
                 setSourceDocumentId(documentId);
                 setSourceReference(reference);
+                setKnowledgeTab('vehicles');
                 setCurrentTab('knowledge');
               }}
             />
@@ -257,9 +333,11 @@ export function App() {
 
         {currentTab === 'roleplay' && (
           <RoleplayView
+            target={practiceTarget}
             onOpenKnowledge={() => {
               setSourceDocumentId(null);
               setSourceReference(null);
+              setKnowledgeTab('vehicles');
               setCurrentTab('knowledge');
             }}
             scenarios={scenarios}
@@ -273,6 +351,7 @@ export function App() {
 
         {currentTab === 'knowledge' && (
           <KnowledgeView
+            initialTab={knowledgeTab}
             sourceDocumentId={sourceDocumentId}
             sourceReference={sourceReference}
           />
@@ -280,6 +359,7 @@ export function App() {
 
         {currentTab === 'portal' && (
           <PublicTestDrivePortal
+            initialModel={testDriveModel}
             onBack={() => setCurrentTab('copilot')}
             onOpenLeadInCrm={async (conversationId) => {
               await salesCopilotApi.getConversationDetails(conversationId);
@@ -296,20 +376,15 @@ export function App() {
             key={currentUser.user_id}
             currentUser={currentUser}
             onUpdateProfile={handleUpdateProfile}
+            busyPresence={busyPresence}
+            onToggleBusy={() => setBusyPresence((value) => !value)}
             onChangePassword={handleChangePassword}
             onOpenRoleplay={() => setCurrentTab('roleplay')}
           />
         )}
       </main>
 
-      {/* NOTIFICATIONS FLYOUT */}
-      <NotificationDrawer
-        isOpen={isNotifOpen}
-        onClose={() => setIsNotifOpen(false)}
-        notifications={notifications}
-        onMarkAllRead={handleMarkAllRead}
-        onSelectNotification={handleSelectNotification}
-      />
+      {drawer}
     </div>
   );
 }

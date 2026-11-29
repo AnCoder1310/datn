@@ -41,3 +41,14 @@ async def test_checkpoint_rejects_blank_session_id(tmp_path: Path):
         await repository.save(" ", {})
     with pytest.raises(ValueError, match="must not be blank"):
         await repository.load("")
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_initialization_cannot_replace_progress(tmp_path: Path):
+    db = f"sqlite:///{tmp_path / 'checkpoint.db'}"
+    first = SQLCheckpointRepository(db)
+    other_worker = SQLCheckpointRepository(db)
+    assert await first.initialize("same-id", {"turn": 0}) == {"turn": 0}
+    await first.save("same-id", {"turn": 2})
+    assert await other_worker.initialize("same-id", {"turn": 0}) == {"turn": 2}
+    assert await first.load("same-id") == {"turn": 2}

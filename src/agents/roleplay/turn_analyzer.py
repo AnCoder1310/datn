@@ -35,6 +35,16 @@ class TurnAnalysis(BaseModel):
     current_topic: str | None = None
 
 
+class PolicyConflict(BaseModel):
+    policy_id: str
+    advisor_quote: str = Field(min_length=8, max_length=220)
+    source_quote: str = Field(min_length=8, max_length=220)
+
+
+class VoiceTurnAnalysis(TurnAnalysis):
+    policy_conflict: PolicyConflict | None = None
+
+
 class TurnAnalysisModel(Protocol):
     """Replaceable structured-output model boundary."""
 

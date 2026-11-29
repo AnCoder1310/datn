@@ -21,8 +21,8 @@ class Settings(BaseSettings):
     sales_pii_key: SecretStr = SecretStr("eaYS5ljqJTcGJ03Lgf82dsqzN1bh74RS7IBVD_5BYbc=")
     sales_intelligence_v2_enabled: bool = True
     cors_origins: str = "http://localhost:3000"
-    # Owner for unauthenticated showroom enquiries.  Leave empty to route to
-    # the first active advisor and use the demo inbox only in development.
+    # Legacy setting accepted for compatibility with existing environment files.
+    # Public intake now uses showroom eligibility and weighted capacity.
     public_lead_advisor_id: str = Field(
         default="",
         validation_alias=AliasChoices("public_lead_advisor_id", "PUBLIC_LEAD_ADVISOR_ID"),
@@ -196,6 +196,11 @@ class Settings(BaseSettings):
     google_tts_service_account_json: str = ""
     voice_stt_usd_per_hour: float = Field(default=0.04, ge=0)
     voice_tts_usd_per_million_characters: float = Field(default=16.0, ge=0)
+    practice_call_backend: Literal["local", "openai"] = "local"
+    local_voice_models_dir: str = "data/voice-models"
+    local_voice_dialogue_model: str = "qwen2.5:7b"
+    local_voice_tts: Literal["vieneu", "system"] = "vieneu"
+    local_voice_tts_threads: int = Field(default=4, ge=1, le=16)
     realtime_model: str = "gpt-realtime-2.1"
     realtime_fallback_model: str = "gpt-realtime-2.1-mini"
     realtime_voice: Literal["marin", "cedar"] = "marin"
@@ -208,6 +213,8 @@ class Settings(BaseSettings):
     auth_cookie_name: str = Field(default="p043_session", min_length=1, max_length=100)
     auth_session_ttl_hours: int = Field(default=8, ge=1, le=168)
     auth_cookie_secure: bool = False
+    live_redis_url: str | None = None
+    live_redis_channel: str = "ai-sale:live"
     bootstrap_manager_username: str = ""
     bootstrap_manager_display_name: str = ""
     bootstrap_manager_password: str = ""

@@ -780,3 +780,82 @@ async def test_review_still_accepts_legacy_body_and_mixed_overrides(tmp_path):
         assert unchanged.status_code == 200
         assert unchanged.json()["general_comment"] is None
         assert unchanged.json()["approved_result"]["overall_score"] == 2
+
+
+@pytest.mark.asyncio
+async def test_targeted_training_owner_idempotency_and_rubric_comparison(tmp_path):
+    import asyncio
+    from uuid import uuid4
+
+    class TrainingPractice(StubPractice):
+        def __init__(self):
+            super().__init__()
+            self.results = {}
+
+        async def start_session(self, scenario_id, max_turns=None, *, session_id=None):
+            if session_id in self.sessions:
+                return self.sessions[session_id]
+            session = await super().start_session(scenario_id, max_turns)
+            if session_id:
+                self.sessions.pop(session.session_id)
+                session = session.model_copy(update={"session_id": session_id})
+                self.sessions[session_id] = session
+            return session
+
+        def get_scenario(self, scenario_id):
+            return ScenarioRepository().get(scenario_id)
+
+        async def get_result(self, cid):
+            result = self.results.get(cid)
+            return PracticeResultView(session_id=cid, evaluation_status="complete" if result else "not_started", result=result)
+
+    records = SQLPracticeRecordsRepository(f"sqlite:///{tmp_path / 'training.db'}")
+    practice = TrainingPractice()
+    service = RecordedPracticeService(practice, records)
+    source = await service.start_session("SCENARIO_01_VF5_TAXI", "advisor-a")
+    source_id = source.session_id
+    draft = draft_for(source_id).model_dump()
+    draft["evaluations"][0].update(score=1, improvement_suggestion="Ask about daily mileage.")
+    draft["overall_score"] = 1
+    practice.results[source_id] = SessionEvaluationResult.model_validate(draft)
+    transcript = [{"message_id": "a-1", "role": "advisor", "content": "What matters most?"}]
+    def finished_view(cid):
+        return PracticeSessionView.model_validate(practice.sessions[cid].model_dump() | {
+            "termination_status": "advisor_ended", "messages": transcript,
+        })
+    practice.sessions[source_id] = finished_view(source_id)
+
+    app = FastAPI()
+    app.add_exception_handler(PracticeAPIError, practice_exception_handler)
+    app.include_router(create_recorded_practice_routers(service, fake_identity)[0])
+    header = {"X-Test-Identity": "advisor-a:advisor"}
+    path = f"/practice/{source_id}/targeted"
+    payload = {"request_id": str(uuid4())}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post(path, headers=header, json=payload)).status_code == 409
+        await records.complete(source_id, practice.results[source_id])
+        assert (await client.post(path, headers={"X-Test-Identity": "advisor-b:advisor"}, json=payload)).status_code == 404
+        assert (await client.post(path, headers={"X-Test-Identity": "manager-a:manager"}, json=payload)).status_code == 403
+        first, second = await asyncio.gather(*(client.post(path, headers=header, json=payload) for _ in range(2)))
+        assert first.status_code == second.status_code == 201
+        child_id = first.json()["session_id"]
+        assert child_id == second.json()["session_id"] != source_id
+        assert first.json()["scenario_id"] == source.scenario_id
+        assert (await records.owned_attempt(child_id, "advisor-a")).target_criterion == "need_discovery"
+
+        practice.sessions[child_id] = finished_view(child_id)
+        practice.results[child_id] = draft_for(child_id)
+        await records.complete(child_id, practice.results[child_id])
+        detail = await client.get(f"/practice/{child_id}/attempt", headers=header)
+        assert detail.json()["training_comparison"]["difference"] == 2
+        assert detail.json()["training_comparison"]["previous"]["source_session_id"] == source_id
+
+        practice.sessions[child_id] = practice.sessions[child_id].model_copy(update={"messages": []})
+        detail = await client.get(f"/practice/{child_id}/attempt", headers=header)
+        assert detail.json()["training_comparison"]["status"] == "insufficient_evidence"
+        assert detail.json()["training_comparison"]["difference"] is None
+
+        practice.results[child_id] = practice.results[child_id].model_copy(update={"rubric_version": "test-v2"})
+        detail = await client.get(f"/practice/{child_id}/attempt", headers=header)
+        assert detail.json()["training_comparison"]["status"] == "rubric_changed"
+        assert detail.json()["training_comparison"]["difference"] is None

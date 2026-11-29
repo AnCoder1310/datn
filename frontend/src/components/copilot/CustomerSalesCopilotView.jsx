@@ -1,3 +1,4 @@
+import { useChatSignals } from '../../realtime/useChatSignals';
 import { useEffect, useRef, useState } from 'react';
 import { UsersRound, Info, X, MessageSquare, Compass } from 'lucide-react';
 import { createId } from '../../lib/id';
@@ -39,6 +40,9 @@ export function CustomerSalesCopilotView({ currentUser, active = true, navigatio
 
   const found = filterCustomers(customers, query, filter).find((item) => item.id === selectedId);
   const customer = found ? { ...found, starred: Boolean(starred[selectedId]) } : null;
+  const recentIncoming = customer?.messages.findLast((message) => message.role === 'customer')?.seq;
+  const chatSignals = useChatSignals(selectedId, recentIncoming, active && (mobileView === 'conversation' ||
+    (typeof window !== 'undefined' && window.matchMedia('(min-width: 901px)').matches)));
 
   useEffect(() => {
     if (
@@ -126,6 +130,7 @@ export function CustomerSalesCopilotView({ currentUser, active = true, navigatio
     const simulated = role === 'customer';
     const content = ((simulated ? customerDrafts[id] : drafts[id]) || '').trim();
     if (!content || workspace.sending || !customer?.loaded) return;
+    chatSignals.sendTyping('');
     try {
       const message = await workspace.sendMessage(id, content, role);
       if (message) {
@@ -277,7 +282,11 @@ export function CustomerSalesCopilotView({ currentUser, active = true, navigatio
               highlight={highlight}
               composerValue={drafts[selectedId] || ''}
               customerComposerValue={customerDrafts[selectedId] || ''}
-              onComposerChange={(value, role) => storage.update(role === 'customer' ? 'customerDrafts' : 'drafts', selectedId, value)}
+              onComposerChange={(value, role) => {
+                storage.update(role === 'customer' ? 'customerDrafts' : 'drafts', selectedId, value);
+                if (role === 'sales') chatSignals.sendTyping(value);
+              }}
+              chatSignals={chatSignals}
               onSend={(role) => sendMessage(role)}
               sending={workspace.sending}
               loading={workspace.loadingDetail || !customer.loaded}

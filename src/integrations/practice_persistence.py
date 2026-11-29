@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy import Column, DateTime, MetaData, String, Table, Text, create_engine, insert, select, update
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 
 
 def normalize_database_url(database_url: str) -> str:
@@ -22,6 +23,8 @@ def normalize_database_url(database_url: str) -> str:
 
 class SQLCheckpointRepository:
     """Persist validated role-play state as JSON behind the checkpoint contract."""
+
+    notify_attempt = None
 
     def __init__(self, database_url: str, *, engine: Engine | None = None) -> None:
         self._engine = engine or create_engine(normalize_database_url(database_url), pool_pre_ping=True)
@@ -45,7 +48,30 @@ class SQLCheckpointRepository:
                 self._metadata.create_all(self._engine)
                 self._schema_ready = True
 
+    async def initialize(self, session_id: str, state: dict[str, Any]) -> dict[str, Any]:
+        """Insert the initial state without replacing a checkpoint created by another worker."""
+        self._ensure_schema()
+        try:
+            with self._engine.begin() as connection:
+                connection.execute(insert(self._table).values(
+                    session_id=session_id,
+                    state_json=json.dumps(state, ensure_ascii=False, separators=(",", ":"), sort_keys=True),
+                    updated_at=datetime.now(UTC),
+                ))
+        except IntegrityError:
+            existing = await self.load(session_id)
+            if existing is None:
+                raise
+            return existing
+        return state
+
     async def save(self, session_id: str, state: dict[str, Any]) -> None:
+        self._save(session_id, state, expected_revision=None)
+
+    async def save_if_current(self, session_id: str, state: dict[str, Any], expected_revision: int) -> bool:
+        return self._save(session_id, state, expected_revision=expected_revision)
+
+    def _save(self, session_id: str, state: dict[str, Any], *, expected_revision: int | None) -> bool:
         if not session_id.strip():
             raise ValueError("session_id must not be blank")
         payload = json.dumps(state, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
@@ -53,18 +79,33 @@ class SQLCheckpointRepository:
         self._ensure_schema()
         with self._engine.begin() as connection:
             exists = connection.execute(
-                select(self._table.c.session_id).where(self._table.c.session_id == session_id)
+                select(self._table.c.state_json).where(self._table.c.session_id == session_id)
             ).first()
             if exists is None:
+                if expected_revision is not None:
+                    return False
                 connection.execute(
                     insert(self._table).values(session_id=session_id, state_json=payload, updated_at=now)
                 )
-            else:
-                connection.execute(
-                    update(self._table)
-                    .where(self._table.c.session_id == session_id)
-                    .values(state_json=payload, updated_at=now)
-                )
+                return True
+
+            condition = self._table.c.session_id == session_id
+            before = json.loads(exists.state_json)
+            if expected_revision is not None:
+                if before.get("checkpoint_revision", 0) != expected_revision:
+                    return False
+                # Compare the stored snapshot at write time so a second worker cannot overwrite it.
+                condition &= self._table.c.state_json == exists.state_json
+            written = connection.execute(update(self._table).where(condition)
+                                         .values(state_json=payload, updated_at=now))
+            if not written.rowcount:
+                return False
+            if self.notify_attempt is not None and any(
+                before.get(key) != state.get(key) for key in
+                ("messages", "pending_advisor_message", "termination_status")
+            ):
+                self.notify_attempt(connection, session_id, "transcript")
+            return True
 
     async def load(self, session_id: str) -> dict[str, Any] | None:
         if not session_id.strip():

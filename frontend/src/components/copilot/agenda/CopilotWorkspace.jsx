@@ -12,7 +12,7 @@ import { CHANGE_EVENT } from './agendaResource';
 import './agenda.css';
 
 const pages = [['home', 'Trang chủ', LayoutDashboard], ['dashboard', 'Dashboard', LayoutDashboard], ['customers', 'Khách hàng', UsersRound], ['calendar', 'Lịch sự kiện', CalendarDays]];
-export function CopilotWorkspace({ currentUser, onOpenDocument, crmTarget, startPage = 'home', onNavigatePage }) {
+export function CopilotWorkspace({ currentUser, onOpenDocument, crmTarget, startPage = 'home', onNavigatePage, onOpenRoleplay, onBookTestDrive, onOpenPricing }) {
   const [page, setPage] = useState(crmTarget ? 'customers' : startPage); const [customerOpened, setCustomerOpened] = useState(Boolean(crmTarget) || startPage === 'customers');
   const [calendarOpened, setCalendarOpened] = useState(startPage === 'calendar'); const [intent, setIntent] = useState(crmTarget);
   const [calendarWeek, setCalendarWeek] = useState(() => mondayOf()); const [createCustomers, setCreateCustomers] = useState(null);
@@ -44,7 +44,7 @@ export function CopilotWorkspace({ currentUser, onOpenDocument, crmTarget, start
       <div className="copilot-subpage copilot-home-page" hidden={page !== 'home'}>
         <HomeShowroom onOpenCalendar={() => openCalendar()} onOpenQueue={() => navigate('customers')} onCreateTask={openHomeTask} creatingTask={openingTask} actionError={homeError} />
       </div>
-      <div className="copilot-subpage" hidden={page !== 'dashboard'}><DashboardView currentUser={currentUser} active={page === 'dashboard'} onCreate={setCreateCustomers} onEdit={setEditing} onCustomer={openCustomer} onCalendar={openCalendar} focusedTask={focusedTask} onClearFocus={() => setFocusedTask(null)} /></div>
+      <div className="copilot-subpage" hidden={page !== 'dashboard'}><DashboardView currentUser={currentUser} active={page === 'dashboard'} onCreate={setCreateCustomers} onEdit={setEditing} onCustomer={openCustomer} onCalendar={openCalendar} onBookTestDrive={onBookTestDrive} onOpenPricing={onOpenPricing} onOpenRoleplay={onOpenRoleplay} focusedTask={focusedTask} onClearFocus={() => setFocusedTask(null)} /></div>
       {customerOpened && <div className="copilot-subpage copilot-customers" hidden={page !== 'customers'}><CustomerSalesCopilotView onOpenDocument={onOpenDocument} currentUser={currentUser} active={page === 'customers'} navigationIntent={intent} /></div>}
       {calendarOpened && <div className="copilot-subpage" hidden={page !== 'calendar'}><CalendarView currentUser={currentUser} active={page === 'calendar'} week={calendarWeek} onWeekChange={setCalendarWeek} onCreate={setCreateCustomers} onEdit={setEditing} onCustomer={openCustomer} onTask={(item) => { setFocusedTask(item); navigate('dashboard'); }} /></div>}
     </main>

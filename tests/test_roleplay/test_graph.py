@@ -461,3 +461,54 @@ async def test_repeated_off_topic_ends_with_scripted_reply_without_customer_call
     assert len(customer.calls) == 1
     with pytest.raises(RoleplaySessionConflictError, match="finished"):
         await graph.continue_session("session-1", "Em xin tư vấn tiếp.")
+
+
+@pytest.mark.asyncio
+async def test_slow_turn_cannot_overwrite_finish_from_another_worker(tmp_path):
+    from src.integrations.practice_persistence import SQLCheckpointRepository
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    class SlowAnalysis:
+        async def analyze(self, advisor_message, scenario, state):
+            entered.set()
+            await release.wait()
+            return {"current_topic": "nhu cầu sử dụng"}
+
+    url = f"sqlite:///{tmp_path / 'shared-checkpoint.db'}"
+    scenarios = ScenarioRepository(SCENARIOS)
+    first = RoleplayGraph(scenarios, TurnAnalyzer(SlowAnalysis()), CustomerAgent(QueueCustomerModel([])),
+                          SQLCheckpointRepository(url))
+    second = RoleplayGraph(scenarios, TurnAnalyzer(QueueAnalysisModel([])), CustomerAgent(QueueCustomerModel([])),
+                           SQLCheckpointRepository(url))
+    await first.start("shared", "SCENARIO_01_VF5_TAXI")
+    turn = asyncio.create_task(first.continue_session("shared", "Mỗi ngày anh chạy khoảng bao nhiêu km?"))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        await second.finish_session("shared")
+    finally:
+        release.set()
+
+    with pytest.raises(RoleplaySessionConflictError) as exc:
+        await turn
+    assert exc.value.code == "session_busy"
+    state = await second.get_session_state("shared")
+    assert state.termination_status == TerminationStatus.ADVISOR_ENDED
+    assert state.turn_count == 0 and state.messages == []
+    assert state.evaluation_status == EvaluationStatus.PENDING
+
+
+@pytest.mark.asyncio
+async def test_sql_checkpoint_advances_for_both_messages_in_a_successful_turn(tmp_path):
+    from src.integrations.practice_persistence import SQLCheckpointRepository
+
+    checkpoint = SQLCheckpointRepository(f"sqlite:///{tmp_path / 'checkpoint.db'}")
+    graph = RoleplayGraph(ScenarioRepository(SCENARIOS), TurnAnalyzer(QueueAnalysisModel([{}])),
+                          CustomerAgent(QueueCustomerModel([{"reply": "Anh đang tìm hiểu chi phí sử dụng."}])),
+                          checkpoint)
+    await graph.start("turn", "SCENARIO_01_VF5_TAXI")
+    result = await graph.continue_session("turn", "Em có thể tư vấn nhu cầu sử dụng xe của anh.")
+    assert [message["role"] for message in result["messages"]] == ["advisor", "customer"]
+    assert "checkpoint_revision" not in result
+    assert (await checkpoint.load("turn"))["checkpoint_revision"] == 2

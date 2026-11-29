@@ -98,7 +98,7 @@ class StubPracticeWithScenarioRepo:
 @pytest.mark.asyncio
 async def test_management_extensions_flow(tmp_path):
     records = SQLPracticeRecordsRepository(f"sqlite:///{tmp_path / 'records.db'}")
-    audit_repo = SQLSalesAuditRepository(f"sqlite:///{tmp_path / 'audit.db'}")
+    audit_repo = SQLSalesAuditRepository(f"sqlite:///{tmp_path / 'records.db'}")
     audit_service = SalesAuditService(audit_repo)
     practice = StubPracticeWithScenarioRepo(tmp_path / "custom.json")
 
@@ -201,17 +201,108 @@ async def test_management_extensions_flow(tmp_path):
         assert "SCENARIO_GENERATED" in actions
         assert "SCENARIO_CREATED" in actions
 
-        # 8. Manager deletes the custom scenario -> 200 OK
-        del_res = await client.delete(
-            f"/api/v1/manager/scenarios/{scenario_data['scenario_id']}",
-            headers={"X-Test-Identity": "mgr-1:manager"},
-        )
-        assert del_res.status_code == 200
-        assert del_res.json()["status"] == "deleted"
+        headers = {"X-Test-Identity": "mgr-1:manager"}
+        delete_path = f"/api/v1/manager/scenarios/{scenario_data['scenario_id']}"
+        blocked = await client.delete(delete_path, headers=headers)
+        assert blocked.status_code == 409
+        assert "phiên luyện tập" in blocked.json()["detail"]
+        assert (await client.get(f"/api/v1/manager/reviews/{session_id}/diagnostic", headers=headers)).status_code == 200
 
-        # Check scenario is no longer in list
-        scenarios_after = await client.get(
-            "/api/v1/practice/scenarios",
-            headers={"X-Test-Identity": "adv-1:advisor"},
-        )
-        assert scenario_data["scenario_id"] not in [s["scenario_id"] for s in scenarios_after.json()]
+        new_id = f"{scenario_data['scenario_id']}_UNUSED"
+        unused = scenario_data | {"scenario_id": new_id}
+        assert (await client.post("/api/v1/manager/scenarios", headers=headers, json=unused)).status_code == 201
+        assert (await client.delete(f"/api/v1/manager/scenarios/{new_id}", headers=headers)).status_code == 200
+        scenarios_after = await client.get("/api/v1/practice/scenarios", headers=headers)
+        scenario_ids = [item["scenario_id"] for item in scenarios_after.json()]
+        assert new_id not in scenario_ids
+        assert scenario_data["scenario_id"] in scenario_ids
+
+        table_path = "/api/v1/manager/attempts/page"
+        response = await client.get(table_path, headers=headers, params={"status": "pending", "q": session_id,
+                                                                        "page": 8, "page_size": 1})
+        assert response.status_code == 200, response.text
+        assert response.json()["total_items"] == 1 and response.json()["page"] == 1
+        assert response.json()["items"][0]["session_id"] == session_id
+        assert (await client.get(table_path, headers={"X-Test-Identity": "adv-1:advisor"})).status_code == 403
+        assert (await client.get(table_path, headers=headers, params={"status": "approved"})).json()["items"] == []
+        assert (await client.get(table_path, headers=headers, params={"q": "%"})).json()["items"] == []
+        audit_path = "/api/v1/manager/audit-logs"
+        results = await client.get(audit_path, headers=headers, params={"q": new_id, "pageSize": 1, "order": "asc"})
+        assert results.status_code == 200
+        assert results.json()["total_items"] == 2
+        assert results.json()["items"][0]["action"] == "SCENARIO_CREATED"
+
+
+@pytest.mark.asyncio
+async def test_review_rolls_back_if_audit_fails_and_retries_once(tmp_path, monkeypatch):
+    from src.services.practice_records import ManagerReviewDecision, ReviewConflictError
+
+    db = f"sqlite:///{tmp_path / 'records.db'}"
+    records = SQLPracticeRecordsRepository(db)
+    audit_repo = SQLSalesAuditRepository(db)
+    audit = SalesAuditService(audit_repo)
+    practice = StubPracticeWithScenarioRepo(tmp_path / "custom.json")
+    service = RecordedPracticeService(practice, records, audit_service=audit)
+    session = await service.start_session("SCENARIO_01_VF5_TAXI", "advisor")
+    evaluation = await practice.get_result(session.session_id)
+    await records.complete(session.session_id, evaluation.result)
+    decision = ManagerReviewDecision()
+    original = audit.log_review_approval
+
+    async def failed(*args, **kwargs):
+        await original(*args, **kwargs)
+        raise RuntimeError("audit write interrupted")
+
+    monkeypatch.setattr(audit, "log_review_approval", failed)
+    with pytest.raises(RuntimeError, match="audit write interrupted"):
+        await service.approve(session.session_id, "manager", decision)
+    assert await records.review_details(session.session_id) is None
+    assert (await audit_repo.list_logs()).total_items == 0
+
+    monkeypatch.setattr(audit, "log_review_approval", original)
+    await service.approve(session.session_id, "manager", decision)
+    with pytest.raises(ReviewConflictError):
+        await service.approve(session.session_id, "manager", decision)
+    assert (await audit_repo.list_logs()).total_items == 1
+
+
+@pytest.mark.asyncio
+async def test_assignment_due_date_uses_vietnam_midnight_and_audit_is_atomic(tmp_path, monkeypatch):
+    from datetime import UTC, date, datetime
+
+    import src.services.recorded_practice as recorded_module
+    from src.services.practice_records import AssignmentConflictError, CreateAssignmentInput
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 26, 17, tzinfo=UTC).astimezone(tz)
+
+    class ActiveAdvisors:
+        async def active_advisor(self, advisor_id):
+            return advisor_id
+
+    monkeypatch.setattr(recorded_module, "datetime", FixedDatetime)
+    db = f"sqlite:///{tmp_path / 'records.db'}"
+    records = SQLPracticeRecordsRepository(db)
+    audit_repo = SQLSalesAuditRepository(db)
+    audit = SalesAuditService(audit_repo)
+    service = RecordedPracticeService(StubPracticeWithScenarioRepo(tmp_path / "custom.json"),
+                                      records, ActiveAdvisors(), audit_service=audit)
+    past = CreateAssignmentInput(advisor_id="advisor", scenario_id="SCENARIO_01_VF5_TAXI",
+                                 title="Tập xử lý phản đối", due_date=date(2026, 11, 26))
+    with pytest.raises(AssignmentConflictError, match="past"):
+        await service.create_assignment("manager", past)
+    today = past.model_copy(update={"due_date": date(2026, 11, 27)})
+
+    with monkeypatch.context() as patches:
+        async def audit_unavailable(*args, **kwargs):
+            raise RuntimeError("audit unavailable")
+
+        patches.setattr(audit, "log_assignment_created", audit_unavailable)
+        with pytest.raises(RuntimeError, match="audit unavailable"):
+            await service.create_assignment("manager", today)
+    assert await records.assignments("advisor") == []
+    saved = await service.create_assignment("manager", today)
+    assert saved.due_date == date(2026, 11, 27)
+    assert (await audit_repo.list_logs()).items[0].target_id == saved.assignment_id

@@ -1,125 +1,49 @@
-import { useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { ManagerPageHeading } from './ManagerPageHeading';
 import { managerApi } from '../../api/managerApi';
+import { useLiveEvent } from '../../realtime/useLiveEvent';
 import { useLoad } from '../../hooks/useLoad';
-import { ShieldCheckIcon, RefreshIcon } from '../common/Icons';
+import { DataTable } from '../common/DataTable';
+import { useTableQuery } from '../common/useTableQuery';
 
-const ACTION_LABELS = {
-  SCORE_OVERRIDE: { label: 'Sửa điểm AI', color: 'var(--color-text-primary)', bg: 'var(--color-white)' },
-  REVIEW_APPROVED: { label: 'Duyệt bài thi', color: 'var(--color-text-primary)', bg: 'var(--color-white)' },
-  ASSIGNMENT_CREATED: { label: 'Giao bài tập', color: 'var(--color-text-primary)', bg: 'var(--color-white)' },
-  SCENARIO_CREATED: { label: 'Tạo kịch bản', color: 'var(--color-text-primary)', bg: 'var(--color-white)' },
-  SCENARIO_GENERATED: { label: 'AI sinh kịch bản', color: 'var(--color-text-primary)', bg: 'var(--color-white)' },
+const actions = {
+  SCORE_OVERRIDE: 'Sửa điểm AI',
+  REVIEW_APPROVED: 'Duyệt bài luyện',
+  ASSIGNMENT_CREATED: 'Giao bài tập',
+  SCENARIO_CREATED: 'Lưu kịch bản',
+  SCENARIO_GENERATED: 'AI sinh kịch bản',
+  SCENARIO_DELETED: 'Xóa kịch bản',
 };
-
-function formatDateTime(val) {
-  if (!val) return '—';
-  return new Intl.DateTimeFormat('vi-VN', {
-    dateStyle: 'short',
-    timeStyle: 'medium',
-  }).format(new Date(val));
-}
+const dateFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Ho_Chi_Minh' });
+const columns = [
+  { id: 'time', label: 'Thời gian', sortable: true, value: log => dateFormat.format(new Date(log.created_at)) },
+  { id: 'actor', label: 'Người thực hiện', value: log => log.actor_id },
+  { id: 'action', label: 'Hành động', required: true, value: log => actions[log.action] || log.action },
+  { id: 'detail', label: 'Chi tiết', value: log => log.detail },
+  { id: 'target', label: 'Đối tượng', hidden: true, value: log => log.target_id },
+];
 
 export function ManagerAuditView() {
-  const [actionFilter, setActionFilter] = useState('');
-  const { data, status: requestStatus, error, reload: loadLogs } = useLoad(
-    async () => {
-      const response = await managerApi.getAuditLogs({ action: actionFilter || null, pageSize: 50 });
-      return { filter: actionFilter, items: response.items || [] };
-    }, actionFilter, 'Không thể tải nhật ký kiểm toán.',
-  );
-  const matchesFilter = data?.filter === actionFilter;
-  const logs = matchesFilter ? data.items : [];
-  const status = !matchesFilter && !error ? 'loading' : requestStatus;
+  const controls = useTableQuery({ defaultSort: { id: 'time', order: 'desc' } });
+  const { query } = controls;
+  const logs = useLoad(() => managerApi.getAuditLogs({
+    page: query.page, pageSize: query.pageSize, search: query.search, action: query.filters.action,
+    dateFrom: query.filters.dateFrom, dateTo: query.filters.dateTo, order: query.sort.order,
+  }), JSON.stringify(query), 'Không thể tải nhật ký kiểm toán.');
+  useLiveEvent(({ event_type, payload }) => {
+    if (event_type === 'live.ready' || (event_type === 'manager.changed' && payload.state === 'audit')) logs.reload();
+  });
 
-  return (
-    <section className="md-panel" aria-labelledby="audit-title">
-      <div className="md-panel-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <h1 id="audit-title" className="md-panel-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <ShieldCheckIcon style={{ width: 22, height: 22, color: 'var(--color-text-primary)' }} />
-            Nhật ký kiểm toán
-          </h1>
-          <p style={{ color: 'var(--color-text-secondary)', fontSize: '13px', margin: '4px 0 0 0' }}>
-            Lưu vết bất biến mọi hành động can thiệp sửa điểm, duyệt bài, giao bài và tạo kịch bản của quản lý.
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <select
-            aria-label="Lọc hành động kiểm toán"
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
-            style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--color-border)', fontSize: '13px' }}
-          >
-            <option value="">Tất cả hành động</option>
-            <option value="SCORE_OVERRIDE">Sửa điểm AI (Score Override)</option>
-            <option value="REVIEW_APPROVED">Duyệt bài thi (Approved)</option>
-            <option value="ASSIGNMENT_CREATED">Giao bài tập (Assignment)</option>
-            <option value="SCENARIO_CREATED">Tạo kịch bản (Scenario Create)</option>
-            <option value="SCENARIO_GENERATED">AI sinh kịch bản (Scenario AI)</option>
-          </select>
-
-          <button
-            type="button"
-            className="md-btn md-btn--outline"
-            onClick={loadLogs}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-          >
-            <RefreshIcon style={{ width: 14, height: 14 }} /> Làm mới
-          </button>
-        </div>
-      </div>
-
-      {status === 'loading' && <p className="md-state">Đang tải nhật ký kiểm toán...</p>}
-      {status === 'error' && (
-        <p className="md-state md-state--error">
-          {error} <button type="button" className="md-link-btn" onClick={loadLogs}>Thử lại</button>
-        </p>
-      )}
-
-      {status === 'ready' && logs.length === 0 && (
-        <p className="md-state">Chưa có bản ghi kiểm toán nào phù hợp với bộ lọc.</p>
-      )}
-
-      {status === 'ready' && logs.length > 0 && (
-        <div className="md-table-scroll" style={{ marginTop: '16px' }}>
-          <table className="md-queue">
-            <thead>
-              <tr>
-                <th scope="col" style={{ width: '160px' }}>Thời gian</th>
-                <th scope="col" style={{ width: '130px' }}>Người thực hiện</th>
-                <th scope="col" style={{ width: '150px' }}>Hành động</th>
-                <th scope="col">Chi tiết tác động</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((log) => {
-                const badge = ACTION_LABELS[log.action] || { label: log.action, color: 'var(--color-text-secondary)', bg: 'var(--color-white)' };
-                return (
-                  <tr key={log.id}>
-                    <td style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>{formatDateTime(log.created_at)}</td>
-                    <td style={{ fontWeight: 600 }}>{log.actor_id}</td>
-                    <td>
-                      <span style={{
-                        display: 'inline-block',
-                        padding: '3px 8px',
-                        borderRadius: '12px',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        color: badge.color,
-                        background: badge.bg,
-                      }}>
-                        {badge.label}
-                      </span>
-                    </td>
-                    <td style={{ fontSize: '13px' }}>{log.detail}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+  return <>
+    <ManagerPageHeading icon={ShieldCheck} title="Nhật ký kiểm toán"
+      description="Theo dõi các thao tác duyệt điểm, giao bài và quản lý kịch bản." />
+    <section className="md-panel manager-directory">
+      <DataTable id="audit" title="Nhật ký kiểm toán" columns={columns} rowKey={row => row.id}
+        rows={logs.data?.items} status={logs.isRefreshing ? 'loading' : logs.status} error={logs.error}
+        onRefresh={logs.reload} searchLabel="Tìm người thực hiện, mã hoặc nội dung…"
+        filters={[{ id: 'action', label: 'Tất cả hành động', options: Object.entries(actions).map(([value, label]) => ({ value, label })) },
+          { id: 'dateFrom', label: 'Từ ngày', type: 'date', advanced: true }, { id: 'dateTo', label: 'Đến ngày', type: 'date', advanced: true }]}
+        remote={{ controls, total: logs.data?.total_items || 0 }} />
     </section>
-  );
+  </>;
 }

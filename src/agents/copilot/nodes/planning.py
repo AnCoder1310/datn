@@ -4,7 +4,7 @@ import json
 import re
 
 from src.agents.copilot import prompts
-from src.agents.copilot.errors import CopilotModelOutputError
+from src.agents.copilot.errors import CopilotModelOutputError, CopilotProviderTimeout
 from src.agents.copilot.model_io import _invoke_json
 from src.agents.copilot.nodes._shared import _requirements, observed
 from src.agents.copilot.state import PlannedSearch, SearchPlan
@@ -94,7 +94,7 @@ def validate_plan(plan, state):
 
 
 def _fallback_plan(state):
-    """Compile typed goals into bounded searches if the model's plan is invalid.
+    """Compile typed goals into bounded searches when a model plan is unavailable.
 
     Query linkage is a retrieval intention, never a claim of evidence coverage.
     Only intake-approved entities become filters; mixed groups use no filter.
@@ -167,8 +167,9 @@ async def plan_queries(state):
             SearchPlan,
             node="plan_queries",
             validator=lambda plan: validate_plan(plan, state),
+            retry_on_timeout=False,
         )
-    except CopilotModelOutputError:
+    except (CopilotModelOutputError, CopilotProviderTimeout):
         try:
             plan = _fallback_plan(state)
         except ValueError:

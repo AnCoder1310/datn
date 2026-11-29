@@ -37,6 +37,8 @@ def _offload_sql(function):
 
 
 class SQLAuthRepository:
+    live_events = None
+
     def __init__(self, database_url: str, *, engine: Engine | None = None) -> None:
         self._engine = engine or create_engine(normalize_database_url(database_url), pool_pre_ping=True)
         metadata = MetaData()
@@ -90,16 +92,20 @@ class SQLAuthRepository:
             connection.execute(insert(self._users).values(**values))
 
     @_offload_sql
-    def create_user(self, user: StoredUser, *, require_password_change: bool = False) -> None:
+    def create_user(self, user: StoredUser, *, require_password_change: bool = False, provision=None) -> None:
         """Insert without replacing an account or invalidating its sessions."""
         self._ensure_schema()
         try:
             with self._engine.begin() as connection:
+                if provision is not None:
+                    provision(user.user_id, connection)
                 connection.execute(
                     insert(self._users).values(**user.model_dump(mode="json", exclude={"must_change_password"}))
                 )
                 if require_password_change:
                     connection.execute(insert(self._password_change_required).values(user_id=user.user_id))
+                if self.live_events is not None and user.role == "advisor":
+                    self.live_events.append(connection, "manager.changed", "manager", role="manager", state="account")
         except IntegrityError as exc:
             raise AccountAlreadyExistsError("username already exists") from exc
 
@@ -132,22 +138,27 @@ class SQLAuthRepository:
         return row is not None
 
     @_offload_sql
-    def update_password(self, user_id: str, password_hash: str, password_salt: str, iterations: int) -> None:
+    def update_password(self, user_id: str, password_hash: str, password_salt: str, iterations: int, *,
+                        expected_hash: str) -> bool:
         self._ensure_schema()
         with self._engine.begin() as connection:
-            connection.execute(
+            users = self._users.c
+            result = connection.execute(
                 update(self._users)
-                .where(self._users.c.user_id == user_id)
+                .where(users.user_id == user_id, users.active.is_(True), users.password_hash == expected_hash)
                 .values(
                     password_hash=password_hash,
                     password_salt=password_salt,
                     password_iterations=iterations,
                 )
             )
+            if not result.rowcount:
+                return False
             connection.execute(
                 delete(self._password_change_required).where(self._password_change_required.c.user_id == user_id)
             )
             connection.execute(delete(self._sessions).where(self._sessions.c.user_id == user_id))
+            return True
 
     @_offload_sql
     def update_display_name(self, user_id: str, display_name: str) -> None:
@@ -160,22 +171,55 @@ class SQLAuthRepository:
             )
 
     @_offload_sql
+    def rename_advisor(self, advisor_id: str, display_name: str) -> AuthenticatedUser | None:
+        self._ensure_schema()
+        users = self._users.c
+        with self._engine.begin() as conn:
+            row = conn.execute(update(self._users).where(
+                users.user_id == advisor_id, users.role == UserRole.ADVISOR.value, users.active.is_(True),
+            ).values(display_name=display_name).returning(
+                users.user_id, users.username, users.display_name, users.role,
+            )).mappings().first()
+            if row is None:
+                return None
+            must_change = bool(conn.scalar(select(self._password_change_required.c.user_id)
+                                           .where(self._password_change_required.c.user_id == advisor_id)))
+            if self.live_events is not None:
+                self.live_events.append(conn, "manager.changed", "manager", role="manager", state="account")
+            return AuthenticatedUser.model_validate(dict(row) | {"must_change_password": must_change})
+
+    @_offload_sql
     def active_advisors(self) -> list[AuthenticatedUser]:
         """Return public identities only; never expose password fields."""
         self._ensure_schema()
         query = (
-            select(self._users.c.user_id, self._users.c.username, self._users.c.display_name, self._users.c.role)
+            select(self._users.c.user_id, self._users.c.username, self._users.c.display_name, self._users.c.role,
+                   self._password_change_required_for(self._users.c.user_id))
             .where(self._users.c.role == UserRole.ADVISOR.value, self._users.c.active.is_(True))
             .order_by(self._users.c.display_name, self._users.c.user_id)
         )
         with self._engine.connect() as connection:
             return [AuthenticatedUser.model_validate(dict(row)) for row in connection.execute(query).mappings()]
 
+    def _password_change_required_for(self, user_id):
+        pending = self._password_change_required.c.user_id
+        return select(pending).where(pending == user_id).exists().label("must_change_password")
+
+    def assignment_accounts(self, connection, *, lock=False):
+        users = self._users.c
+        query = select(users.user_id, users.display_name, users.role, self._password_change_required_for(users.user_id)).where(
+            users.active.is_(True), users.role.in_((UserRole.ADVISOR.value, UserRole.MANAGER.value)),
+        ).order_by(users.user_id)
+        if lock and connection.dialect.name == "postgresql":
+            query = query.with_for_update(read=True, of=self._users)
+        return list(connection.execute(query).mappings())
+
     @_offload_sql
     def active_advisor(self, user_id: str) -> AuthenticatedUser | None:
         self._ensure_schema()
         query = select(
-            self._users.c.user_id, self._users.c.username, self._users.c.display_name, self._users.c.role
+            self._users.c.user_id, self._users.c.username, self._users.c.display_name, self._users.c.role,
+            self._password_change_required_for(self._users.c.user_id),
         ).where(
             self._users.c.user_id == user_id,
             self._users.c.role == UserRole.ADVISOR.value,
@@ -186,12 +230,22 @@ class SQLAuthRepository:
         return AuthenticatedUser.model_validate(dict(row)) if row else None
 
     @_offload_sql
-    def create_session(self, session: StoredSession) -> None:
+    def create_session(self, session: StoredSession, *, expected_hash: str | None = None) -> bool:
         self._ensure_schema()
         with self._engine.begin() as connection:
+            if expected_hash is not None:
+                users = self._users.c
+                # Serialize session issuance with credential changes and deactivation.
+                result = connection.execute(update(self._users).where(
+                    users.user_id == session.user_id, users.active.is_(True),
+                    users.password_hash == expected_hash,
+                ).values(active=users.active))
+                if not result.rowcount:
+                    return False
             # Reclaim expired rows on login, never on the authenticated read path.
             connection.execute(delete(self._sessions).where(self._sessions.c.expires_at <= session.created_at))
             connection.execute(insert(self._sessions).values(**session.model_dump()))
+            return True
 
     @_offload_sql
     def user_for_session(self, token_hash: str, now: datetime) -> AuthenticatedUser | None:

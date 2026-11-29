@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { liveApi } from '../../../api/liveApi';
+import { useLiveEvent } from '../../../realtime/useLiveEvent';
 import { salesCopilotApi } from '../../../api/salesCopilotApi';
 import { mergeMessages, toWorkspaceCustomer } from './workspaceData';
 import { useSalesLookup } from './useSalesLookup';
@@ -35,13 +37,14 @@ export function useCustomerWorkspace(currentUser, active = true) {
   const [preferenceBusy, setPreferenceBusy] = useState(false);
   const requests = useRef(new Map());
   const mutations = useRef(new Set());
+  const retryIds = useRef(new Map());
   const detailCache = useRef({});
   const detailFetchedAt = useRef({});
   const draftCache = useRef(new Set());
 
-  const loadList = useCallback(() => {
+  const loadList = useCallback((quiet = false) => {
     if (requests.current.has('list')) return requests.current.get('list');
-    setListStatus('loading');
+    if (!quiet) setListStatus('loading');
     setListError('');
     const request = salesCopilotApi.getConversations().then((data) => {
       setItems(data || []);
@@ -55,19 +58,22 @@ export function useCustomerWorkspace(currentUser, active = true) {
     return request;
   }, []);
 
-  const loadDetails = useCallback((id, force = false) => {
+  const loadDetails = useCallback((id, force = false, quiet = false) => {
     if (!id) return Promise.resolve();
     const key = `detail:${id}`;
     if (!force && requests.current.has(key)) return requests.current.get(key);
     if (!force && detailCache.current[id] && Date.now() - detailFetchedAt.current[id] < 30000) return Promise.resolve(detailCache.current[id]);
-    setPending((previous) => ({ ...previous, [id]: true }));
+    if (!quiet) setPending((previous) => ({ ...previous, [id]: true }));
     setDetailErrors((previous) => ({ ...previous, [id]: '' }));
     const request = salesCopilotApi.getConversationDetails(id).then((data) => {
       if (requests.current.get(key) !== request) return data;
-      detailCache.current[id] = data;
+      const old = detailCache.current[id];
+      const messages = mergeMessages(old?.messages || [], data.messages || []);
+      const next = { ...data, messages, next_before_seq: messages[0]?.seq > 1 ? messages[0].seq : null };
+      detailCache.current[id] = next;
       detailFetchedAt.current[id] = Date.now();
-      setDetails((previous) => ({ ...previous, [id]: data }));
-      return data;
+      setDetails((previous) => ({ ...previous, [id]: next }));
+      return next;
     }).catch((error) => {
       if (requests.current.get(key) === request) {
         setDetailErrors((previous) => ({ ...previous, [id]: error.message }));
@@ -82,18 +88,54 @@ export function useCustomerWorkspace(currentUser, active = true) {
     return request;
   }, []);
 
+  const liveTimers = useRef({});
+  useEffect(() => {
+    const timers = liveTimers.current;
+    return () => Object.values(timers).forEach(clearTimeout);
+  }, []);
+  useLiveEvent((event) => {
+    const { event_type: kind, entity_id: id } = event;
+    const list = ['live.ready', 'chat.message', 'chat.receipt', 'crm.changed', 'lead.created', 'lead.transferred'].includes(kind);
+    if (list) {
+      clearTimeout(liveTimers.current.list);
+      liveTimers.current.list = setTimeout(() => void loadList(true), 140);
+    }
+    if (!selectedId) return;
+    if (kind === 'chat.message' && id === selectedId) {
+      clearTimeout(liveTimers.current.chat);
+      liveTimers.current.chat = setTimeout(async () => {
+        if (!detailCache.current[id]) { await loadDetails(id, true, true); return; }
+        try {
+          const page = await salesCopilotApi.getMessagePage(id);
+          const previous = detailCache.current[id];
+          if (!previous) return;
+          const messages = mergeMessages(previous.messages, page.messages);
+          const next = { ...previous, messages, last_message_seq: messages.at(-1)?.seq ?? 0,
+            message_total: Math.max(previous.message_total || 0, messages.at(-1)?.seq || 0),
+            next_before_seq: messages[0]?.seq > 1 ? messages[0].seq : null };
+          detailCache.current[id] = next;
+          setDetails((all) => ({ ...all, [id]: next }));
+        } catch { /* A later event or reconnect reconciles the saved page. */ }
+      }, 120);
+    } else if (['live.ready', 'agenda.changed', 'lead.transferred'].includes(kind) || (kind === 'crm.changed' && id === selectedId)) {
+      clearTimeout(liveTimers.current.detail);
+      liveTimers.current.detail = setTimeout(() => void loadDetails(selectedId, true, true), 140);
+    }
+  }, active);
+
   useEffect(() => { if (active) void loadList(); }, [active, loadList]);
   useEffect(() => { if (active) void loadDetails(selectedId); }, [active, selectedId, loadDetails]);
   useEffect(() => {
     const changed = () => {
       detailFetchedAt.current = {};
+      if (active) void loadList(true);
       if (active && selectedId && !requests.current.has(`analysis:${selectedId}`)) {
         void loadDetails(selectedId, true);
       }
     };
     window.addEventListener(CHANGE_EVENT, changed);
     return () => window.removeEventListener(CHANGE_EVENT, changed);
-  }, [active, selectedId, loadDetails]);
+  }, [active, selectedId, loadDetails, loadList]);
   useEffect(() => {
     if (!replySuggestionsAvailable) return;
     if (!requests.current.has('preferences')) requests.current.set('preferences', salesCopilotApi.getPreferences());
@@ -130,7 +172,16 @@ export function useCustomerWorkspace(currentUser, active = true) {
     mutations.current.add(`send:${id}`);
     setSendingIds((previous) => ({ ...previous, [id]: true }));
     try {
-      const message = await salesCopilotApi.sendMessage(id, content, senderRole);
+      let message;
+      if (senderRole === 'sales') {
+        const pending = retryIds.current.get(id);
+        const requestId = pending?.content === content ? pending.requestId : crypto.randomUUID();
+        retryIds.current.set(id, { content, requestId });
+        message = await liveApi.send(id, content, requestId);
+        retryIds.current.delete(id);
+      } else {
+        message = await salesCopilotApi.sendMessage(id, content, senderRole);
+      }
       updateDetail(id, (detail) => ({ ...detail, message_total: detail.message_total + (detail.messages.some((item) => item.id === message.id) ? 0 : 1), last_message_seq: message.seq, messages: mergeMessages(detail.messages, [message]) }));
       setItems((previous) => previous.map((item) => item.conversation_id === id ? { ...item, last_message: message.content, last_message_at: message.sent_at, last_sender_role: senderRole } : item));
       return message;

@@ -6,6 +6,7 @@ validated ScenarioContract objects.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -29,6 +30,9 @@ from src.config import Settings, get_settings
 from src.services.llm import get_llm
 
 logger = logging.getLogger(__name__)
+
+# Keep below the frontend request timeout so the offline fallback still reaches the client.
+GENERATION_TIMEOUT_SECONDS = 75
 
 SCENARIO_SYSTEM_PROMPT = """Bạn là Chuyên gia Đào tạo Bán hàng Cấp cao của VinFast (VinFast Sales Training Architect).
 Nhiệm vụ của bạn là chuyển đổi yêu cầu đào tạo bằng ngôn ngữ tự nhiên từ Quản lý bán hàng (Manager) thành kịch bản luyện tập Role-play chi tiết cho tư vấn viên.
@@ -80,17 +84,20 @@ class ScenarioGeneratorService:
 
         # 1. Attempt LLM Generation if configured
         try:
-            llm = get_llm(model=model_name, temperature=0.2)
+            llm = get_llm(model=model_name, temperature=0.2, max_retries=1)
             user_msg = (
                 f"Tạo kịch bản luyện tập bán xe VinFast với yêu cầu sau:\n"
                 f"- Yêu cầu: {clean_prompt}\n"
                 f"- Độ khó: {diff}\n"
                 f"Hãy trả về JSON cấu trúc kịch bản theo đúng schema quy định."
             )
-            response = await llm.ainvoke([
-                {"role": "system", "content": SCENARIO_SYSTEM_PROMPT},
-                {"role": "user", "content": user_msg},
-            ])
+            response = await asyncio.wait_for(
+                llm.ainvoke([
+                    {"role": "system", "content": SCENARIO_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_msg},
+                ]),
+                timeout=GENERATION_TIMEOUT_SECONDS,
+            )
             raw_content = response.content if hasattr(response, "content") else str(response)
             parsed = self._parse_llm_json(raw_content)
             scenario = self._build_contract_from_parsed(parsed, diff, clean_prompt)

@@ -1,3 +1,5 @@
+import { liveClient } from '../../realtime/client';
+import { useLiveEvent } from '../../realtime/useLiveEvent';
 import { memo, useState, useRef, useEffect } from 'react';
 import { ChevronLeft, SendIcon, MicIcon, SpeakerIcon } from '../common/Icons';
 import { Sparkles, Video, VideoOff, ShieldCheck, X, Captions, CaptionsOff, MessageCircle, Phone, Target, Award, Compass, MessageSquare } from 'lucide-react';
@@ -36,8 +38,8 @@ function makeBands(green) {
       }
     }
     const color = green
-      ? `rgba(16, 185, 129, ${(alpha * 0.45).toFixed(3)})`
-      : `rgba(148, 163, 184, ${(alpha * 0.22).toFixed(3)})`;
+      ? `rgb(var(--color-success-rgb) / ${(alpha * 0.45).toFixed(3)})`
+      : `rgb(var(--color-primary-rgb) / ${(alpha * 0.19).toFixed(3)})`;
     return { radius, size, color, dots };
   });
 }
@@ -68,7 +70,7 @@ function CustomerContext({ session, scenario }) {
     online: 'Trực tuyến',
   };
   const channelLabel = channels[channel] || channel || 'Fanpage';
-  const objective = session?.training_objective || scenario?.training_objective;
+  const objective = session?.targeted_objective || session?.training_objective || scenario?.training_objective;
 
   const skills = [
     { num: '01', title: 'Khám phá nhu cầu', desc: 'Lắng nghe & làm rõ bài toán di chuyển/chi phí' },
@@ -275,7 +277,10 @@ export function PracticeRoom({
   const realtime = useRealtimeRoleplay(session.session_id, realtimeAudioRef, async (snapshot) => {
     setMessages((previous) => mergeVoiceTranscript(previous, snapshot.messages));
     if (Number.isInteger(snapshot.turns)) setTurnCount(snapshot.turns);
-    if (!Number.isInteger(snapshot.turns) || snapshot.turns >= (session.max_turns || 10)) {
+    if (snapshot.termination_status) setTerminationStatus(snapshot.termination_status);
+    if (snapshot.conversation_stage) setStage(snapshot.conversation_stage);
+    if (typeof snapshot.pending_customer_reply === 'boolean') setPendingReply(snapshot.pending_customer_reply);
+    if (!snapshot.termination_status && (!Number.isInteger(snapshot.turns) || snapshot.turns >= (session.max_turns || 10))) {
       try {
         const saved = await practiceApi.getSession(session.session_id);
         setMessages((previous) => mergeVoiceTranscript(previous, saved.messages));
@@ -284,6 +289,24 @@ export function PracticeRoom({
         setStage(saved.conversation_stage);
       } catch { /* Keep the saved turn count visible. */ }
     }
+  });
+
+  useEffect(() => {
+    liveClient.setActivity('roleplay');
+    return () => liveClient.setActivity('available');
+  }, []);
+
+  useLiveEvent((event) => {
+    if (sendingRef.current || finishing || realtime.open ||
+      (event.event_type !== 'live.ready' && (event.event_type !== 'practice.changed' || event.entity_id !== session.session_id))) return;
+    practiceApi.getSession(session.session_id).then((saved) => {
+      if (sendingRef.current) return;
+      setMessages((current) => saved.messages?.length >= current.length ? saved.messages : current);
+      setTurnCount((current) => Math.max(current, saved.turn_count));
+      setStage(saved.conversation_stage);
+      setTerminationStatus(saved.termination_status);
+      setPendingReply(saved.pending_customer_reply);
+    }).catch(() => {});
   });
 
   const playCustomer = async (message) => {
@@ -360,7 +383,11 @@ export function PracticeRoom({
   };
   const statusText = callStates[realtime.status];
   const callPending = ['connecting', 'reconnecting', 'stopping'].includes(realtime.status);
-  const transcriptMessages = mode === 'voice' ? mergeVoiceTranscript(messages, realtime.messages, true) : messages;
+  const liveMessages = realtime.recognized ? [
+    ...realtime.messages,
+    { message_id: 'local-recognized-preview', role: 'advisor', content: realtime.recognized, partial: true },
+  ] : realtime.messages;
+  const transcriptMessages = mode === 'voice' ? mergeVoiceTranscript(messages, liveMessages, true) : messages;
   const latestCustomer = transcriptMessages.findLast((message) => message.role === 'customer' && !message.interrupted);
   const latestAdvisor = transcriptMessages.findLast((message) => message.role === 'advisor');
   const maxTurns = session?.max_turns || 10;
@@ -536,9 +563,7 @@ export function PracticeRoom({
     setNotice(null);
     try {
       await realtime.stop();
-      const resultView = await practiceApi.finishSession(session.session_id, {
-        realtime: Boolean(realtime.model || messages.some((message) => message.turn_id)),
-      });
+      const resultView = await practiceApi.finishSession(session.session_id);
       onFinish(resultView);
     } catch (requestError) {
       if (requestError.code === 'realtime_transcript_incomplete') {
@@ -605,9 +630,14 @@ export function PracticeRoom({
           <button type="button" aria-pressed={!realtime.audioEnabled} onClick={realtime.toggleAudio}>
             <SpeakerIcon aria-hidden="true" /> {realtime.audioEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
           </button>
-          <button type="button" disabled={finishing || !['customer_speaking', 'thinking'].includes(realtime.status)} onClick={realtime.interrupt}>Ngắt lời khách</button>
+          <button type="button" disabled={finishing || (realtime.status !== 'customer_speaking' && (realtime.transport === 'local' || realtime.status !== 'thinking'))} onClick={realtime.interrupt}>Ngắt lời khách</button>
           <button type="button" className="pr-realtime-end" disabled={realtime.status === 'stopping' || finishing} onClick={() => { void realtime.stop().catch((error) => setVoiceHint(error.message)); }}>Kết thúc cuộc gọi</button>
         </>
+      )}
+      {realtime.open && realtime.transport === 'local' && !realtime.muted && (
+        <label>
+          Tín hiệu mic <meter min="0" max="1" value={realtime.micLevel || 0} />
+        </label>
       )}
       {realtime.devices.length > 1 && (
         <label>Mic <select value={realtime.deviceId} disabled={callPending || finishing} onChange={(event) => realtime.chooseDevice(event.target.value)}>
@@ -646,6 +676,9 @@ export function PracticeRoom({
         <button className="pr-finish" onClick={() => setShowFinishConfirm(true)} disabled={waiting || finishing || callPending}><span className="pr-finish-full">Kết thúc & chấm điểm</span><span className="pr-finish-short">Kết thúc</span></button>
         <details className="pr-phone-context"><summary>Bối cảnh khách ▾</summary>{context}</details>
       </header>
+      {session.targeted_objective && (
+        <p className="pr-targeted-mobile"><strong>Mục tiêu luyện lại</strong> · {session.targeted_objective}</p>
+      )}
       {terminationStatus !== 'active' && <p className={`pr-termination ${terminationStatus === 'advisor_misconduct' ? 'pr-misconduct' : ''}`} role="status">{terminationStatus === 'advisor_misconduct' ? 'Phiên luyện tập đã dừng do ngôn từ không phù hợp.' : 'Cuộc trò chuyện đã kết thúc. Hãy xem đánh giá.'}</p>}
       <div className="pr-body">
         {mode === 'text' ? <>
@@ -714,6 +747,9 @@ export function PracticeRoom({
               <span className="pr-call-timer">{realtime.open ? `Cuộc gọi luyện tập · ${clock(callSeconds).padStart(5, '0')}` : 'Cuộc gọi luyện tập'}</span>
               <div className="pr-avatar-area"><DotField /><div className="pr-parallax-avatar"><CustomerAvatar thinking={thinking} large /></div></div>
               <div className="pr-customer-name"><strong>{scenario?.customer_name || 'Khách'}</strong><span role="status">{realtime.status === 'customer_speaking' && <span className="pr-wave" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <i key={i} style={{ animationDelay: `${i * .12}s` }} />)}</span>}{statusText}</span></div>
+              {realtime.open && ['north', 'central', 'south'].includes(realtime.accent) && (
+                <span className="pr-call-timer">Giọng tư vấn viên · {{ north: 'Miền Bắc', central: 'Miền Trung', south: 'Miền Nam' }[realtime.accent]}</span>
+              )}
               <div className="pr-caption"><p>{latestCustomer?.content || 'Phụ đề lời khách sẽ hiện ở đây khi khách nói.'}</p>{latestAdvisor && <small>Bạn · {latestAdvisor.partial ? 'Đang chép · ' : ''}{latestAdvisor.content}</small>}</div>
               <div className="pr-call-controls"><div className="pr-mirror-control"><button className="pr-mirror-enable" onClick={toggleMirror} disabled={camera.status === 'requesting' || terminationStatus !== 'active'}><span><strong>{camera.status === 'requesting' ? 'Đang mở camera…' : 'Bật Mirror'}</strong><small>Chỉ trên máy bạn, không ghi hình</small><em>Tập nụ cười và ánh mắt tự tin khi nói</em></span><span className="pr-camera-icon"><Video /></span></button>{['denied', 'unsupported', 'error'].includes(camera.status) && <p className="pr-camera-error" role="status">{camera.status === 'denied' ? 'Chưa có quyền dùng camera. Hãy cho phép camera trong trình duyệt.' : camera.status === 'unsupported' ? 'Trình duyệt không hỗ trợ camera.' : 'Không mở được camera. Hãy kiểm tra camera rồi thử lại.'}</p>}</div>{callControls}</div>
             </>}
@@ -740,7 +776,7 @@ export function PracticeRoom({
                   >
                     <MessageSquare size={14} />
                     <span>Ghi chép hội thoại</span>
-                    {messages.length > 0 && <span className="pr-tab-count">{messages.length}</span>}
+                    {transcriptMessages.length > 0 && <span className="pr-tab-count">{transcriptMessages.length}</span>}
                   </button>
                 </div>
               </div>

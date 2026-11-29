@@ -1,4 +1,4 @@
-import { fmtDayMonth, fmtScore } from "../../utils/scoreFormat";
+import { CRITERION_LABEL, fmtDayMonth, fmtScore } from "../../utils/scoreFormat";
 import "./advisorProgress.css";
 
 const LIMIT = 10;
@@ -53,6 +53,7 @@ export function PracticeHistory({ history, status, error, onRetry, onSelectSessi
                     <strong className="ap-history-title">
                       {scenarioNames[item.scenario_id] || item.scenario_id}
                     </strong>
+                    {item.target_criterion && <small>Luyện lại · {CRITERION_LABEL[item.target_criterion]}</small>}
                     <div className="ap-history-meta">
                       <span className="ap-history-date">{fmtDayMonth(item.completed_at || item.started_at)}</span>
                     </div>

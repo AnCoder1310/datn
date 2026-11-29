@@ -1,4 +1,4 @@
-import { BellIcon } from '../common/Icons';
+import { NotificationBell } from './NotificationDrawer';
 import { BotMessageSquare, GraduationCap, LibraryBig, UserCheck, Car, House } from 'lucide-react';
 import { AccountMenu } from './AccountMenu';
 
@@ -6,7 +6,6 @@ export function Header({
   currentTab,
   onTabChange,
   unreadCount = 0,
-  hasNotifications = false,
   onOpenNotifications,
   advisorProfile,
   onLogout,
@@ -55,28 +54,10 @@ export function Header({
 
         {/* HEADER ACTIONS */}
         <div className="header-actions">
-          <button
-            type="button"
-            className={"header-portal-btn" + (currentTab === "portal" ? " is-active" : "")}
-            onClick={() => onTabChange('portal')}
-            title="Mở Cổng đăng ký lái thử dành cho khách hàng ngoài"
-          >
-            <Car size={15} />
-            <span>Khách đặt lái thử</span>
-          </button>
 
 
-          {hasNotifications && (
-            <button
-              className="icon-badge-btn"
-              onClick={onOpenNotifications}
-              aria-label="Thông báo"
-              title="Thông báo"
-            >
-              <BellIcon style={{ width: 16, height: 16 }} />
-              {unreadCount > 0 && <span className="notif-badge-pill">{unreadCount}</span>}
-            </button>
-          )}
+
+          <NotificationBell count={unreadCount} onOpen={onOpenNotifications} />
 
           <AccountMenu
             name={advisorProfile?.name}

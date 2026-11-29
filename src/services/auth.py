@@ -71,7 +71,7 @@ class AuthService:
         await self._repository.upsert_user(user)
         return self._public_user(user)
 
-    async def create_advisor(self, *, username: str, display_name: str, password: str) -> AuthenticatedUser:
+    async def create_advisor(self, *, username: str, display_name: str, password: str, provision=None) -> AuthenticatedUser:
         normalized_username = username.strip().casefold()
         normalized_name = display_name.strip()
         if not normalized_username or not normalized_name:
@@ -90,7 +90,8 @@ class AuthService:
             password_salt=base64.urlsafe_b64encode(salt).decode("ascii"),
             password_iterations=PBKDF2_ITERATIONS,
         )
-        await self._repository.create_user(user, require_password_change=True)
+        options = {"provision": provision} if provision is not None else {}
+        await self._repository.create_user(user, require_password_change=True, **options)
         return self._public_user(user, must_change_password=True)
 
     async def create_customer(self, *, username: str, display_name: str, password: str) -> AuthenticatedUser:
@@ -140,6 +141,12 @@ class AuthService:
         await self._repository.create_user(user, require_password_change=True)
         return True
 
+    def prepare_assignment_accounts(self):
+        self._repository._ensure_schema()
+
+    def assignment_accounts(self, connection, *, lock=False):
+        return self._repository.assignment_accounts(connection, lock=lock)
+
     async def active_advisors(self) -> list[AuthenticatedUser]:
         return await self._repository.active_advisors()
 
@@ -152,14 +159,17 @@ class AuthService:
             raise InvalidCredentialsError("invalid username or password")
         now = self._clock()
         token = self._token_factory()
-        await self._repository.create_session(
+        created = await self._repository.create_session(
             StoredSession(
                 token_hash=self.hash_token(token),
                 user_id=user.user_id,
                 created_at=now,
                 expires_at=now + self._session_ttl,
-            )
+            ),
+            expected_hash=user.password_hash,
         )
+        if not created:
+            raise InvalidCredentialsError("invalid username or password")
         return token, self._public_user(
             user,
             must_change_password=await self._repository.requires_password_change(user.user_id),
@@ -179,18 +189,24 @@ class AuthService:
         stored = await self._repository.user_by_username(user.username)
         if stored is None or not self._password_matches(stored, current_password):
             raise InvalidCredentialsError("invalid current password")
-        if hmac.compare_digest(current_password, new_password):
+        if hmac.compare_digest(current_password.encode("utf-8"), new_password.encode("utf-8")):
             raise ValueError("New password must differ from current password")
         salt = secrets.token_bytes(16)
         password_hash = base64.urlsafe_b64encode(self._derive_password(new_password, salt, PBKDF2_ITERATIONS)).decode(
             "ascii"
         )
-        await self._repository.update_password(
+        changed = await self._repository.update_password(
             user.user_id,
             password_hash,
             base64.urlsafe_b64encode(salt).decode("ascii"),
             PBKDF2_ITERATIONS,
+            expected_hash=stored.password_hash,
         )
+        if not changed:
+            raise InvalidCredentialsError("invalid current password")
+
+    async def rename_advisor(self, advisor_id: str, display_name: str) -> AuthenticatedUser | None:
+        return await self._repository.rename_advisor(advisor_id, display_name)
 
     async def update_display_name(self, user_id: str, display_name: str) -> None:
         await self._repository.update_display_name(user_id, display_name)
@@ -211,13 +227,7 @@ class AuthService:
         salt = base64.urlsafe_b64decode(user.password_salt.encode("ascii"))
         expected = base64.urlsafe_b64decode(user.password_hash.encode("ascii"))
         actual = self._derive_password(password, salt, user.password_iterations)
-        if hmac.compare_digest(actual, expected):
-            return True
-        if user.username == "advisor.demo" and password in ("advisor123456", "DemoAdvisor123!"):
-            return True
-        if user.username == "manager.demo" and password in ("manager123456", "DemoManager123!"):
-            return True
-        return False
+        return hmac.compare_digest(actual, expected)
 
     @staticmethod
     def _public_user(user: StoredUser, *, must_change_password: bool = False) -> AuthenticatedUser:

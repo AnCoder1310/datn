@@ -30,7 +30,7 @@ export function CopilotView(props) {
   const key = `${props.currentUser?.user_id || ''}:${props.crmTarget?.nonce || ''}:${props.navigationKey ?? props.startPage ?? 'home'}`;
   return import.meta.env.VITE_STANDALONE_COPILOT_ENABLED === 'true'
     ? <LegacyCopilotView key={key} {...props} />
-    : <CopilotWorkspace key={key} currentUser={props.currentUser} onOpenDocument={props.onOpenDocument} crmTarget={props.crmTarget} startPage={props.startPage} onNavigatePage={props.onNavigatePage} />;
+    : <CopilotWorkspace key={key} {...props} />;
 }
 
 import { renderMarkdownWithCitations } from './markdownRenderer';
@@ -432,8 +432,8 @@ function LegacyCopilotView({ onOpenDocument, crmTarget, initialQuery = '', curre
           display: 'flex',
           gap: 8,
           padding: '5px',
-          backgroundColor: '#F5F5F7',
-          border: '1px solid #E8E8ED',
+          backgroundColor: 'var(--color-background)',
+          border: '1px solid var(--color-border)',
           borderRadius: 9999,
           width: 'fit-content',
           flexShrink: 0,
@@ -450,10 +450,10 @@ function LegacyCopilotView({ onOpenDocument, crmTarget, initialQuery = '', curre
             borderRadius: 8,
             fontSize: '0.86rem',
             fontWeight: copilotMode === 'customer_sales' ? 700 : 500,
-            backgroundColor: copilotMode === 'customer_sales' ? '#FFFFFF' : 'transparent',
-            color: copilotMode === 'customer_sales' ? '#1D1D1F' : '#6E6E73',
+            backgroundColor: copilotMode === 'customer_sales' ? 'var(--color-selection)' : 'transparent',
+            color: copilotMode === 'customer_sales' ? 'var(--color-primary)' : 'var(--color-text-muted)',
             border: 'none',
-            boxShadow: copilotMode === 'customer_sales' ? '0 1px 3px rgba(0, 0, 0, 0.08)' : 'none',
+            boxShadow: copilotMode === 'customer_sales' ? '0 1px 3px rgb(var(--color-shadow-rgb) / 0.08)' : 'none',
             cursor: 'pointer',
             transition: 'all 0.15s ease',
           }}
@@ -475,10 +475,10 @@ function LegacyCopilotView({ onOpenDocument, crmTarget, initialQuery = '', curre
             borderRadius: 8,
             fontSize: '0.86rem',
             fontWeight: copilotMode === 'product_knowledge' ? 700 : 500,
-            backgroundColor: copilotMode === 'product_knowledge' ? '#FFFFFF' : 'transparent',
-            color: copilotMode === 'product_knowledge' ? '#1D1D1F' : '#6E6E73',
+            backgroundColor: copilotMode === 'product_knowledge' ? 'var(--color-selection)' : 'transparent',
+            color: copilotMode === 'product_knowledge' ? 'var(--color-primary)' : 'var(--color-text-muted)',
             border: 'none',
-            boxShadow: copilotMode === 'product_knowledge' ? '0 1px 3px rgba(0, 0, 0, 0.08)' : 'none',
+            boxShadow: copilotMode === 'product_knowledge' ? '0 1px 3px rgb(var(--color-shadow-rgb) / 0.08)' : 'none',
             cursor: 'pointer',
             transition: 'all 0.15s ease',
           }}
@@ -600,8 +600,8 @@ function LegacyCopilotView({ onOpenDocument, crmTarget, initialQuery = '', curre
                       padding: '10px 12px',
                       borderRadius: 8,
                       cursor: 'pointer',
-                      border: isActive ? '1px solid var(--color-aqua-primary)' : '1px solid #E8E8ED',
-                      backgroundColor: isActive ? 'var(--color-white)' : '#FFFFFF',
+                      border: isActive ? '1px solid var(--color-aqua-primary)' : '1px solid var(--color-border)',
+                      backgroundColor: isActive ? 'var(--color-selection)' : 'var(--color-surface)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 4,

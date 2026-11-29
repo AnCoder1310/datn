@@ -137,3 +137,23 @@ async def test_model_failure_preserves_existing_draft(conversation, monkeypatch)
     with pytest.raises(ValueError, match="Không thể xử lý dữ liệu khách lúc này"):
         await SalesCopilotAssistant(repo).generate_message_draft(conv, "sales")
     assert repo.get_latest_recommendation(conv, "draft") == old
+
+
+@pytest.mark.asyncio
+async def test_older_generation_cannot_overwrite_a_newer_draft(conversation, monkeypatch):
+    from src.integrations.customer_intelligence_store import AnalysisConflictError
+
+    repo, _, conv = conversation
+    newer = {"text": "Bản nháp cho lượt mới", "based_on_message_seq": 2}
+    retrieval = SimpleNamespace(retrieve=lambda query, **_: [])
+    monkeypatch.setattr("src.services.sales_copilot_assistant.get_retrieval_service", lambda: retrieval)
+
+    async def respond_after_new_draft(*args):
+        repo.add_message(conv, "customer", "Còn một câu hỏi nữa")
+        repo.save_recommendation_or_draft(conv, "draft", newer)
+        return DraftAnswer(text="Bản nháp cũ", evidence=[])
+
+    monkeypatch.setattr(CustomerPII, "ask", respond_after_new_draft)
+    with pytest.raises(AnalysisConflictError, match="lượt mới hơn"):
+        await SalesCopilotAssistant(repo).generate_message_draft(conv, "sales")
+    assert repo.get_latest_recommendation(conv, "draft") == newer

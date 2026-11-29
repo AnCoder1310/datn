@@ -1,8 +1,15 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, ClipboardCheck, LayoutDashboard, Plus, UsersRound } from 'lucide-react';
 import { managerApi } from '../../api/managerApi';
+import { salesCopilotApi } from '../../api/salesCopilotApi';
+import { liveApi } from '../../api/liveApi';
+import { useLiveEvent } from '../../realtime/useLiveEvent';
 import { useLoad } from '../../hooks/useLoad';
 import { CRITERIA, CRITERION_LABEL, daysSince, fmtScore } from '../../utils/scoreFormat';
+import { DataTable } from '../common/DataTable';
+import { useTableQuery } from '../common/useTableQuery';
+import { ManagerCustomerTransferDialog } from './ManagerCustomerTransferDialog';
+import { ManagerPageHeading } from './ManagerPageHeading';
 import { AdvisorDrawer } from './AdvisorDrawer';
 import './managerDashboard.css';
 
@@ -285,46 +292,64 @@ function AiAgreement({ items, approved }) {
 
 function ReviewQueue({ queue, status, error, onRetry, advisorNames, scenarioNames, onOpenReview }) {
   const sorted = [...queue].sort((a, b) => new Date(a.completed_at || 0) - new Date(b.completed_at || 0));
-  return (
-    <section className="md-panel" aria-labelledby="md-queue-h">
-      <div className="md-panel-head">
-        <h2 id="md-queue-h" className="md-panel-title">Hàng đợi duyệt</h2>
-        <span className="md-panel-hint">Cũ nhất lên trước. Bài mở ở bảng bên phải, không che mất danh sách.</span>
-      </div>
-      <PanelState status={status} error={error} onRetry={onRetry} empty={sorted.length === 0} emptyText="Không có bài nào chờ duyệt.">
-        <div className="md-table-scroll">
-          <table className="md-queue">
-            <thead>
-              <tr>
-                <th scope="col">Tư vấn viên</th>
-                <th scope="col">Tình huống</th>
-                <th scope="col">Hoàn thành</th>
-                <th scope="col" className="md-right">Điểm AI</th>
-                <th scope="col"><span className="md-sr">Thao tác</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((item) => {
-                const days = daysSince(item.completed_at);
-                const name = advisorNames[item.advisor_id] || item.advisor_id;
-                return (
-                  <tr key={item.session_id}>
-                    <td className="md-strong">{name}</td>
-                    <td>{scenarioNames[item.scenario_id] || item.scenario_id}</td>
-                    <td className={days != null && days >= 3 ? 'md-age md-age--old' : 'md-age'}>{dayLabel(days)}</td>
-                    <td className="md-right md-strong">{item.ai_score == null ? '—' : `${fmtScore(item.ai_score)} / 3`}</td>
-                    <td className="md-right">
-                      <button type="button" className="md-btn md-btn--outline" aria-label={`Duyệt bài của ${name}`} onClick={() => onOpenReview(item.session_id)}>Duyệt</button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </PanelState>
-    </section>
-  );
+  const name = item => advisorNames[item.advisor_id] || item.advisor_id;
+  return <section className="md-panel" aria-labelledby="md-queue-h">
+    <h2 id="md-queue-h" className="md-panel-title">Hàng đợi duyệt</h2>
+    <DataTable id="review-queue" title="Hàng đợi duyệt" rows={sorted} rowKey={item => item.session_id}
+      status={status} error={error} onRefresh={onRetry} empty="Không có bài nào chờ duyệt."
+      searchLabel="Tìm tư vấn viên hoặc kịch bản…" columns={[
+        { id: 'advisor', label: 'Tư vấn viên', required: true, value: name, sortable: true },
+        { id: 'scenario', label: 'Kịch bản', value: item => scenarioNames[item.scenario_id] || item.scenario_id },
+        { id: 'completed', label: 'Hoàn thành', sortable: true, value: item => dayLabel(daysSince(item.completed_at)),
+          sortValue: item => item.completed_at ? Date.parse(item.completed_at) : null },
+        { id: 'score', label: 'Điểm AI', sortable: true, value: item => item.ai_score,
+          render: item => item.ai_score == null ? '—' : `${fmtScore(item.ai_score)} / 3` },
+        { id: 'actions', label: 'Thao tác', required: true, render: item => <button type="button"
+          aria-label={`Duyệt bài của ${name(item)}`} onClick={() => onOpenReview(item.session_id)}>Duyệt</button> },
+      ]} />
+  </section>;
+}
+
+function LeadAttention({ onNavigateTab }) {
+  const controls = useTableQuery();
+  const { query } = controls;
+  const queue = useLoad(() => salesCopilotApi.getManagerLeadAttention(query), JSON.stringify(query));
+  const advisors = useLoad(salesCopilotApi.getAdvisorQualification, 'manager-lead-qualification');
+  const [editing, setEditing] = useState(null);
+  const leads = queue.data?.items || [];
+  const qualified = advisors.data || [];
+  useLiveEvent(({ event_type, payload }) => {
+    if (event_type === 'live.ready' || (event_type === 'manager.changed' && ['lead', 'agenda'].includes(payload.state))) queue.reload();
+    if (event_type === 'live.ready' || (event_type === 'manager.changed' && ['practice', 'account'].includes(payload.state))) advisors.reload();
+  });
+
+  return <section className="md-panel" aria-labelledby="md-sales-attention">
+    <div className="md-panel-row">
+      <h2 className="md-panel-title" id="md-sales-attention">Khách hàng cần xử lý</h2>
+      <button className="md-btn md-btn--outline" type="button" onClick={() => onNavigateTab('showrooms')}>
+        Khách chờ phân công{queue.data ? ` (${queue.data.assignment_queue_total || 0})` : ''}
+        <ArrowUpRight size={15} aria-hidden="true" />
+      </button>
+    </div>
+    <DataTable id="lead-attention" title="Khách hàng cần xử lý" rows={leads} rowKey={row => row.customer_id}
+      status={queue.isRefreshing ? 'loading' : queue.status} error={queue.error} onRefresh={queue.reload}
+      remote={{ controls, total: queue.data?.total_items ?? leads.length }}
+      empty="Không có yêu cầu lái thử chờ liên hệ hoặc công việc quá hạn." searchLabel="Tìm tên khách hoặc khu vực…"
+      filters={[{ id: 'advisor_id', label: 'Tất cả tư vấn viên',
+        options: qualified.map(item => ({ value: item.advisor_id, label: item.display_name })) }]}
+      columns={[
+        { id: 'name', label: 'Khách hàng', required: true, value: row => row.name,
+          render: row => <><strong>{row.name}</strong>{row.location && <small className="md-row-note">{row.location}</small>}</> },
+        { id: 'advisor', label: 'Tư vấn viên', value: row => qualified.find(item => item.advisor_id === row.advisor_id)?.display_name || 'Chưa xác định' },
+        { id: 'drives', label: 'Yêu cầu lái thử', sortable: true, value: row => row.pending_test_drives },
+        { id: 'overdue', label: 'Việc quá hạn', sortable: true, value: row => row.overdue },
+        { id: 'actions', label: 'Thao tác', required: true, render: row => <button type="button"
+          onClick={() => setEditing(row)}>Bàn giao</button> },
+      ]} />
+    {editing && <ManagerCustomerTransferDialog customer={{ ...editing, id: editing.customer_id }}
+      onComplete={queue.reload} onClose={() => setEditing(null)} />}
+
+  </section>;
 }
 
 export function ManagerDashboard({
@@ -333,6 +358,10 @@ export function ManagerDashboard({
 }) {
   const dash = useLoad(() => managerApi.getDashboard(WEEKS), `dashboard-${refreshToken}`, 'Không thể tải số liệu tổng quan.');
   const [drawerAdvisor, setDrawerAdvisor] = useState(null);
+  const sales = useLoad(liveApi.managerSummary, 'manager-sales-summary');
+  useLiveEvent(({ event_type, payload }) => {
+    if (event_type === 'live.ready' || (event_type === 'manager.changed' && ['lead', 'agenda'].includes(payload.state))) sales.reload();
+  });
   const dashboard = dash.data;
   const rows = dashboard?.skill_matrix || [];
   const trend = dashboard?.team_trend || [];
@@ -341,36 +370,31 @@ export function ManagerDashboard({
 
   return (
     <div className="md-dashboard">
-      <div className="md-title-row">
-        <div>
-          <h1>Tổng quan đội ngũ</h1>
-          {dashboard && (
-            <p>
-              {dashboard.advisor_count} tư vấn viên, {totalAttempts} bài luyện trong {dashboard.weeks || WEEKS} tuần qua. Điểm kỹ năng chỉ tính các bài quản lý đã duyệt.
-            </p>
-          )}
+      <section className="manager-overview" aria-labelledby="manager-overview-title">
+        <div className="manager-overview-head">
+          <ManagerPageHeading icon={LayoutDashboard} titleId="manager-overview-title"
+            title="Tổng quan đội ngũ" description="Theo dõi khách hàng và hiệu suất luyện tập." />
+          {dashboard?.has_sample_data && <p className="manager-overview-demo">Dữ liệu mẫu cho buổi demo</p>}
         </div>
-        {dashboard?.has_sample_data && (
-          <p className="md-sample-note">Dữ liệu mẫu cho buổi demo, không phải số liệu sử dụng thật</p>
-        )}
-      </div>
+        {(sales.data || dashboard) && <dl className="manager-overview-metrics">
+          {[
+            [UsersRound, 'Khách hàng', sales.data?.leads],
+            [CalendarDays, 'Lịch hẹn đang mở', sales.data?.appointments],
+            [UsersRound, 'Tư vấn viên', dashboard?.advisor_count],
+            [ClipboardCheck, `Bài luyện trong ${dashboard?.weeks || WEEKS} tuần`, dashboard ? totalAttempts : null],
+          ].map(([Icon, label, value]) => value != null && (
+            <div key={label}>
+              <dt><Icon size={16} aria-hidden="true" />{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>}
+        {sales.error && <p className="md-state md-state--error" role="alert">
+          {sales.error} <button className="md-link-btn" type="button" onClick={sales.reload}>Thử lại số liệu khách hàng</button>
+        </p>}
+      </section>
 
-      {dashboard && <TodayStrip dashboard={dashboard} oldestId={oldestId} onOpenReview={onOpenReview} onNavigateTab={onNavigateTab} />}
-
-      <div className="md-row">
-        <section className="md-panel md-panel--wide" aria-labelledby="md-map-h">
-          <div className="md-panel-head">
-            <h2 id="md-map-h" className="md-panel-title">Bản đồ kỹ năng</h2>
-            <span className="md-panel-hint">Điểm trung bình theo rubric, thang 1 đến 3. Bấm một dòng để xem chi tiết.</span>
-          </div>
-          <PanelState status={dash.status} error={dash.error} onRetry={dash.reload} empty={rows.length === 0} emptyText="Chưa có tư vấn viên nào. Tạo tài khoản ở tab Tài khoản.">
-            <SkillHeatmap rows={rows} onOpenAdvisor={setDrawerAdvisor} />
-          </PanelState>
-        </section>
-        <Todos />
-      </div>
-
-      <div className="md-row">
+      <div className="manager-dashboard-analysis">
         <section className="md-panel md-panel--wide" aria-labelledby="md-trend-h">
           <div className="md-panel-head">
             <h2 id="md-trend-h" className="md-panel-title">Điểm đội qua {dashboard?.weeks || WEEKS} tuần</h2>
@@ -381,13 +405,28 @@ export function ManagerDashboard({
           </PanelState>
         </section>
         <section className="md-panel" aria-labelledby="md-ai-h">
-          <h2 id="md-ai-h" className="md-panel-title">AI chấm có đáng tin không?</h2>
+          <h2 id="md-ai-h" className="md-panel-title">Chênh lệch điểm AI và quản lý</h2>
           <PanelState status={dash.status} error={dash.error} onRetry={dash.reload} empty={!dashboard || (dashboard.ai_agreement || []).length === 0 || dashboard.approved_attempts === 0} emptyText="Chưa có bài nào được duyệt để so sánh điểm AI với điểm quản lý.">
             <AiAgreement items={dashboard?.ai_agreement || []} approved={dashboard?.approved_attempts ?? 0} />
           </PanelState>
         </section>
       </div>
 
+      <div className="manager-dashboard-analysis">
+        <section className="md-panel md-panel--wide" aria-labelledby="md-map-h">
+          <div className="md-panel-head">
+            <h2 id="md-map-h" className="md-panel-title">Điểm theo kỹ năng</h2>
+            <span className="md-panel-hint">Thang điểm 1–3, tính trên các bài đã duyệt. Chọn tư vấn viên để xem chi tiết.</span>
+          </div>
+          <PanelState status={dash.status} error={dash.error} onRetry={dash.reload} empty={rows.length === 0} emptyText="Chưa có tư vấn viên nào. Tạo tài khoản ở tab Tài khoản.">
+            <SkillHeatmap rows={rows} onOpenAdvisor={setDrawerAdvisor} />
+          </PanelState>
+        </section>
+        <Todos />
+      </div>
+
+      {dashboard && <TodayStrip dashboard={dashboard} oldestId={oldestId} onOpenReview={onOpenReview} onNavigateTab={onNavigateTab} />}
+      <LeadAttention onNavigateTab={onNavigateTab} />
       <ReviewQueue
         queue={queue}
         status={queueStatus}
@@ -397,6 +436,7 @@ export function ManagerDashboard({
         scenarioNames={scenarioNames}
         onOpenReview={onOpenReview}
       />
+
 
       {drawerAdvisor && (
         <AdvisorDrawer

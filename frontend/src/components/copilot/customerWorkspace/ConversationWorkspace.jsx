@@ -1,3 +1,4 @@
+import { messageReceipt } from '../../../realtime/useChatSignals';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -29,6 +30,7 @@ function ConversationViewer({
   onSuggestTaskFromMessage,
   suggestingMessageId,
   onAskCopilotFromMessage,
+  chatSignals,
 }) {
   const scrollRef = useRef(null);
   const messageRefs = useRef(new Map());
@@ -187,6 +189,7 @@ function ConversationViewer({
                 <div className="sw-message-content">
                   <p>{message.content}</p>
                 </div>
+                {isSales && <small className="sw-message-receipt">{messageReceipt(chatSignals?.receipt?.peer, message.seq)}</small>}
               </div>
             </article>
           </div>
@@ -207,7 +210,8 @@ function MessageComposer({
   disabled,
   draft,
 }) {
-  const [senderRole, setSenderRole] = useState('sales');
+  const [requestedRole, setSenderRole] = useState('sales');
+  const senderRole = customer.linkedCustomer ? 'sales' : requestedRole;
   const isSales = senderRole === 'sales';
   const value = isSales ? salesValue : customerValue;
 
@@ -236,29 +240,13 @@ function MessageComposer({
         />
       )}
 
-      {/* SENDER ROLE TOGGLE (SALES VS CUSTOMER SIMULATOR) */}
-      <div className="sw-role-toggle-bar">
-        <span className="sw-role-label">Gửi với tư cách:</span>
-        <div className="sw-role-pill-group">
-          <button
-            type="button"
-            className={`sw-role-pill ${senderRole === 'sales' ? 'is-active' : ''}`}
-            aria-pressed={isSales}
-            onClick={() => changeRole('sales')}
-          >
-            Tư vấn viên (Sales)
-          </button>
-          <button
-            type="button"
-            className={`sw-role-pill is-customer-pill ${senderRole === 'customer' ? 'is-active' : ''}`}
-            aria-pressed={!isSales}
-            onClick={() => changeRole('customer')}
-            title="Đóng vai khách hàng đặt câu hỏi để kiểm tra AI bóc tách việc và gợi ý trả lời"
-          >
-            Khách hàng (Giả lập)
-          </button>
-        </div>
-      </div>
+      {!customer.linkedCustomer && <label className="sw-role-toggle-bar sw-composer-role">
+        <span>Gửi với tư cách</span>
+        <select value={senderRole} onChange={(event) => changeRole(event.target.value)}>
+          <option value="sales">Tư vấn viên</option>
+          <option value="customer">Khách hàng (Giả lập)</option>
+        </select>
+      </label>}
 
       <div className={`sw-composer-box ${senderRole === 'customer' ? 'is-customer-mode' : ''}`}>
         <textarea
@@ -314,6 +302,7 @@ function MessageComposer({
 
 export function ConversationWorkspace({
   customer,
+  chatSignals,
   onStar,
   highlight,
   composerValue,
@@ -496,7 +485,7 @@ export function ConversationWorkspace({
         {/* THREAD STATS & REFRESH BAR */}
         <div className="sw-conversation-subbar">
           <span className="sw-channel-badge">
-            <MessageSquare size={12} /> {customer.messages.length}/{customer.messageTotal} tin nhắn
+            <MessageSquare size={12} /> {customer.messages.length < customer.messageTotal ? `${customer.messages.length}/` : ''}{customer.messageTotal} tin nhắn
           </span>
           <IconButton label="Làm mới tin nhắn" disabled={loading} onClick={onRefresh}>
             <RefreshCw size={13} className={loading ? 'sw-spin' : ''} />
@@ -514,6 +503,7 @@ export function ConversationWorkspace({
           ) : (
             <ConversationViewer
               customer={customer}
+              chatSignals={chatSignals}
               highlight={highlight}
               onLoadOlder={onLoadOlder}
               loadingOlder={loadingOlder}
@@ -524,6 +514,7 @@ export function ConversationWorkspace({
           )}
         </div>
 
+        {chatSignals?.typing && <p className="sw-message-receipt" role="status">Khách đang soạn tin…</p>}
         {!detailLoading && (
           <MessageComposer
             salesValue={composerValue}

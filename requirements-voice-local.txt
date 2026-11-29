@@ -1,0 +1,5 @@
+# Optional dependencies for PRACTICE_CALL_BACKEND=local
+torch>=2.6,<3
+transformers>=5,<6
+faster-whisper>=1.2,<2
+vieneu==3.7.1

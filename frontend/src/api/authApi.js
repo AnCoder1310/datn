@@ -1,10 +1,17 @@
 import { request } from './client';
 
 export const authApi = {
-  login(username, password) {
+  login(username, password, rememberMe) {
     return request('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, remember_me: rememberMe }),
+    });
+  },
+
+  registerCustomer(username, displayName, password) {
+    return request('/auth/customers', {
+      method: 'POST',
+      body: JSON.stringify({ username, display_name: displayName, password }),
     });
   },
 

@@ -6,8 +6,10 @@ FastAPI router is intentionally not registered until auth is available.
 
 from __future__ import annotations
 
+from unicodedata import combining, normalize
 from datetime import UTC, datetime
 from typing import Protocol
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict
 
@@ -24,7 +26,7 @@ from src.services.practice import (
     PracticeService,
     PracticeSessionView,
 )
-from src.services.practice_dashboard import build_dashboard, build_progress
+from src.services.practice_dashboard import LOCAL_TZ, build_dashboard, build_progress
 from src.services.practice_records import (
     AdvisorPerformance,
     AdvisorProgress,
@@ -40,12 +42,23 @@ from src.services.practice_records import (
     TeamOverview,
 )
 from src.services.scenario_generator import ScenarioGeneratorService
+from src.services.targeted_training import (
+    TrainingComparison,
+    TrainingFocus,
+    TrainingFocusUnavailableError,
+    compare_focus,
+    select_focus,
+)
 
 
 class AdvisorDirectory(Protocol):
     async def active_advisors(self) -> list[AuthenticatedUser]: ...
 
     async def active_advisor(self, user_id: str) -> AuthenticatedUser | None: ...
+
+
+class TargetedSessionView(PracticeSessionView):
+    targeted_objective: str
 
 
 class RecordedAttemptDetail(BaseModel):
@@ -55,6 +68,9 @@ class RecordedAttemptDetail(BaseModel):
     session: PracticeSessionView
     ai_evaluation: PracticeResultView
     manager_review: ManagerReviewRecord | None = None
+    recommended_focus: TrainingFocus | None = None
+    training_focus: TrainingFocus | None = None
+    training_comparison: TrainingComparison | None = None
 
 
 class RecordedPracticeService:
@@ -97,6 +113,26 @@ class RecordedPracticeService:
             await self._records.register(session.session_id, session.scenario_id, advisor_id)
         return session
 
+    async def start_targeted(self, source_id: str, advisor_id: str, request_id: UUID) -> TargetedSessionView:
+        source = await self.advisor_detail(source_id, advisor_id)
+        child_id = str(uuid5(NAMESPACE_URL, f"vinfast-training/{source_id}/{request_id}"))
+        focus = await self._records.targeted_focus(child_id)
+        if focus is not None:
+            await self._records.owned_attempt(child_id, advisor_id)
+        else:
+            if source.recommended_focus is None:
+                raise TrainingFocusUnavailableError()
+            self._practice.get_scenario(source.attempt.scenario_id)
+            focus = await self._records.register_targeted(
+                child_id, source.attempt.scenario_id, advisor_id, source.recommended_focus
+            )
+        session = await self._practice.start_session(
+            source.attempt.scenario_id, max_turns=source.session.max_turns, session_id=child_id
+        )
+        return TargetedSessionView(
+            **session.model_dump(), targeted_objective=focus.criterion.improvement_suggestion
+        )
+
     async def advisor_assignments(self, advisor_id: str) -> list[AssignmentRecord]:
         return await self._records.assignments(advisor_id)
 
@@ -108,18 +144,24 @@ class RecordedPracticeService:
             raise AssignmentConflictError("Advisor does not exist or is inactive.")
         if not any(item.scenario_id == payload.scenario_id for item in self.list_scenarios()):
             raise AssignmentConflictError("Practice scenario was not found.")
-        if payload.due_date and payload.due_date < datetime.now(UTC).date():
+        if payload.due_date and payload.due_date < datetime.now(LOCAL_TZ).date():
             raise AssignmentConflictError("Due date cannot be in the past.")
-        record = await self._records.create_assignment(manager_id, payload)
-        if self._audit:
-            await self._audit.log_assignment_created(
+        audit = self._audit
+        if audit is None:
+            return await self._records.create_assignment(manager_id, payload)
+        audit.ensure_schema()
+
+        async def log_assignment(connection, assignment_id):
+            await audit.log_assignment_created(
                 manager_id=manager_id,
-                assignment_id=record.assignment_id,
-                advisor_id=record.advisor_id,
-                scenario_id=record.scenario_id,
-                title=record.title,
+                assignment_id=assignment_id,
+                advisor_id=payload.advisor_id,
+                scenario_id=payload.scenario_id,
+                title=payload.title,
+                connection=connection,
             )
-        return record
+
+        return await self._records.create_assignment(manager_id, payload, audit=log_assignment)
 
     async def advisor_performance(self) -> list[AdvisorPerformance]:
         if self._advisors is None:
@@ -139,7 +181,7 @@ class RecordedPracticeService:
                 skill_summaries=[],
                 recent_scores=[],
             )
-            results.append(performance.model_copy(update={"display_name": advisor.display_name}))
+            results.append(performance.model_copy(update={"display_name": advisor.display_name, "username": getattr(advisor, "username", None)}))
         eligible = sorted(
             (item for item in results if item.scored_sessions >= 3 and item.average_score is not None),
             key=lambda item: (-item.average_score, item.advisor_id),
@@ -185,11 +227,18 @@ class RecordedPracticeService:
         session = await self._practice.get_session(session_id)
         evaluation = await self._practice.get_result(session_id)
         review = await self._records.review_details(session_id)
+        result = review.approved_result if review else evaluation.result
+        completed_result = result if attempt.evaluation_status == EvaluationStatus.COMPLETE else None
+        recommendation = select_focus(completed_result, session.messages) if completed_result else None
+        focus = await self._records.targeted_focus(session_id) if attempt.target_criterion else None
         return RecordedAttemptDetail(
             attempt=attempt,
             session=session,
             ai_evaluation=evaluation,
             manager_review=review,
+            recommended_focus=recommendation,
+            training_focus=focus,
+            training_comparison=compare_focus(focus, completed_result, session.messages) if focus else None,
         )
 
     async def advisor_session(self, session_id: str, advisor_id: str) -> PracticeSessionView:
@@ -205,6 +254,9 @@ class RecordedPracticeService:
 
     async def record_realtime(self, session_id: str, **changes):
         return await self._practice.record_realtime(session_id, **changes)
+
+    async def local_voice_turn(self, session_id: str, call_id: str, transcript: str):
+        return await self._practice.local_voice_turn(session_id, call_id, transcript)
 
     async def advisor_result(self, session_id: str, advisor_id: str) -> PracticeResultView:
         await self._records.owned_attempt(session_id, advisor_id)
@@ -224,6 +276,24 @@ class RecordedPracticeService:
     async def manager_attempt(self, session_id: str) -> AttemptSummary:
         return await self._records.manager_attempt(session_id)
 
+    async def manager_history_page(self, *, advisor_id, scenario_id, status, search, page, page_size, descending):
+        def fold(text):
+            return "".join(char for char in normalize("NFD", text.casefold().replace("đ", "d")) if not combining(char))
+
+        search = search.strip()
+        advisor_matches, scenario_matches = [], []
+        if search:
+            term = fold(search)
+            if self._advisors is not None:
+                advisor_matches = [user.user_id for user in await self._advisors.active_advisors()
+                                   if term in fold(user.display_name)]
+            scenario_matches = [scenario.scenario_id for scenario in self.list_scenarios()
+                                if term in fold(scenario.title)]
+        return await self._records.manager_history_page(
+            advisor_id=advisor_id, scenario_id=scenario_id, status=status, search=search, advisor_matches=advisor_matches,
+            scenario_matches=scenario_matches, page=page, page_size=page_size, descending=descending,
+        )
+
     async def team_overview(self) -> TeamOverview:
         return await self._records.team_overview()
 
@@ -240,31 +310,29 @@ class RecordedPracticeService:
         )
 
     async def approve(self, session_id: str, manager_id: str, decision: ManagerReviewDecision) -> ManagerReviewRecord:
-        record = await self._records.approve(session_id, manager_id, decision)
-        if self._audit:
-            override_reason = decision.change_reason or decision.general_comment or 'Quản lý phê duyệt'
+        audit = self._audit
+        if audit is None:
+            return await self._records.approve(session_id, manager_id, decision)
+        audit.ensure_schema()
+
+        async def log_review(connection):
+            reason = decision.change_reason or decision.general_comment or "Quản lý phê duyệt"
             if decision.score_overrides:
-                overrides_data = [
+                overrides = [
                     {
-                        'criterion': crit.value if hasattr(crit, 'value') else str(crit),
-                        'score': val.score if hasattr(val, 'score') else val,
-                        **({'reason': val.reason} if hasattr(val, 'reason') and val.reason else {}),
+                        "criterion": criterion.value,
+                        "score": override if isinstance(override, int) else override.score,
+                        **({"reason": override.reason} if not isinstance(override, int) and override.reason else {}),
                     }
-                    for crit, val in decision.score_overrides.items()
+                    for criterion, override in decision.score_overrides.items()
                 ]
-                await self._audit.log_score_override(
-                    manager_id=manager_id,
-                    session_id=session_id,
-                    reason=override_reason,
-                    score_overrides=overrides_data,
+                await audit.log_score_override(
+                    manager_id, session_id, reason, overrides, connection=connection,
                 )
             else:
-                await self._audit.log_review_approval(
-                    manager_id=manager_id,
-                    session_id=session_id,
-                    reason=override_reason,
-                )
-        return record
+                await audit.log_review_approval(manager_id, session_id, reason, connection=connection)
+
+        return await self._records.approve(session_id, manager_id, decision, audit=log_review)
 
     async def manager_dashboard(self, weeks: int = 8, now: datetime | None = None) -> ManagerDashboard:
         now = now or datetime.now(UTC)
@@ -312,6 +380,8 @@ class RecordedPracticeService:
         return summary
 
     async def delete_scenario(self, manager_id: str, scenario_id: str) -> bool:
+        if await self._records.has_scenario_references(scenario_id):
+            raise AssignmentConflictError("Kịch bản đã có bài giao hoặc phiên luyện tập. Hãy giữ lại để bảo toàn lịch sử.")
         deleted = self._practice.delete_scenario(scenario_id)
         if self._audit and deleted:
             await self._audit.log_scenario_deleted(
@@ -344,6 +414,8 @@ class RecordedPracticeService:
         page_size: int = 50,
         action: str | None = None,
         actor_id: str | None = None,
+        search: str | None = None,
+        descending: bool = True,
         date_from: str | None = None,
         date_to: str | None = None,
     ) -> AuditLogListResponse:
@@ -354,6 +426,8 @@ class RecordedPracticeService:
             page_size=page_size,
             action=action,
             actor_id=actor_id,
+            search=search,
+            descending=descending,
             date_from=date_from,
             date_to=date_to,
         )

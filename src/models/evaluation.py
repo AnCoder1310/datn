@@ -44,6 +44,7 @@ class TranscriptEvidence(BaseModel):
 
 class ObservableCheckResult(BaseModel):
     check_id: str = Field(min_length=1)
+    label: str | None = None
     verdict: CheckVerdict
     evidence: list[TranscriptEvidence] = Field(default_factory=list)
     reason: str = Field(min_length=1)
@@ -59,6 +60,8 @@ class CriterionEvaluation(BaseModel):
     evidence: list[TranscriptEvidence] = Field(default_factory=list)
     reason: str = Field(min_length=1)
     improvement_suggestion: str | None = None
+    practice_example: str | None = Field(None, max_length=400)
+    score_basis: str | None = None
     manager_reason: str | None = None
 
     @model_validator(mode="after")

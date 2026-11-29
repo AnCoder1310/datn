@@ -26,13 +26,29 @@ export const practiceApi = {
     });
   },
 
+  startLocalCall(sessionId) {
+    return request(`/practice/${encodeURIComponent(sessionId)}/realtime`, {
+      method: 'POST', body: JSON.stringify({ transport: 'local' }),
+    });
+  },
+
+  localCallTurn(sessionId, callId, wav) {
+    return request(`/practice/${encodeURIComponent(sessionId)}/realtime/${encodeURIComponent(callId)}/turn`, {
+      method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav, timeout: 205000,
+    });
+  },
+
+  localSpeechUrl(sessionId, callId, speechId) {
+    return `/api/v1/practice/${encodeURIComponent(sessionId)}/realtime/${encodeURIComponent(callId)}/speech/${encodeURIComponent(speechId)}`;
+  },
+
   realtimeEvents(sessionId, callId) {
     return new EventSource(`/api/v1/practice/${encodeURIComponent(sessionId)}/realtime/${encodeURIComponent(callId)}/events`);
   },
 
   stopRealtime(sessionId, callId) {
     return request(`/practice/${encodeURIComponent(sessionId)}/realtime/${encodeURIComponent(callId)}/stop`, {
-      method: 'POST', timeout: 22000, keepalive: true,
+      method: 'POST', timeout: 205000, keepalive: true,
     });
   },
 
@@ -52,6 +68,14 @@ export const practiceApi = {
     return request('/practice/sessions', {
       method: 'POST',
       body: JSON.stringify({ scenario_id: scenarioId, ...(assignmentId ? { assignment_id: assignmentId } : {}) }),
+      timeout: 20000,
+    });
+  },
+
+  async startTargeted(sessionId, requestId) {
+    return request(`/practice/${encodeURIComponent(sessionId)}/targeted`, {
+      method: 'POST',
+      body: JSON.stringify({ request_id: requestId }),
       timeout: 20000,
     });
   },
@@ -92,10 +116,10 @@ export const practiceApi = {
     });
   },
 
-  async finishSession(sessionId, { realtime = false } = {}) {
+  async finishSession(sessionId) {
     return request(`/practice/${encodeURIComponent(sessionId)}/finish`, {
       method: 'POST',
-      timeout: realtime ? 180000 : 45000,
+      timeout: 180000,
     });
   },
 

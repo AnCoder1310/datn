@@ -21,12 +21,12 @@ export function timestamp(value) {
 
 export function displayDateTime(value) {
   const time = timestamp(value);
-  return Number.isFinite(time) ? new Date(time).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : 'Chưa cập nhật';
+  return Number.isFinite(time) ? new Date(time).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }) : 'Chưa cập nhật';
 }
 
 export function taskCounts(tasks, now = Date.now()) {
   const pending = tasks.filter((task) => !task.completed && !['completed', 'cancelled'].includes(task.status));
-  return { pending: pending.length, overdue: pending.filter((task) => task.status !== 'needs_review' && timestamp(task.ends_at) <= now).length };
+  return { pending: pending.length, overdue: pending.filter((task) => task.status !== 'needs_review' && timestamp(task.ends_at || task.due_at) <= now).length };
 }
 
 export function appendDraft(value, draft) {
@@ -38,16 +38,15 @@ export function normalizeSearch(value) {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 }
 
-export function filterCustomers(customers, query = '', filter = 'all', sort = 'urgency') {
+export function filterCustomers(customers, query = '', filter = 'all', sort = 'recent') {
   const search = normalizeSearch(query.trim());
-  const todayStr = new Date().toISOString().slice(0, 10);
 
   const filtered = customers.filter((customer) => {
     let matchesStatus;
     if (filter === 'attention') {
       matchesStatus = Boolean(customer.attention);
     } else if (filter === 'today') {
-      matchesStatus = (customer.tasks || []).some((t) => t.starts_at?.startsWith(todayStr)) || customer.attention;
+      matchesStatus = customer.dueToday || customer.attention;
     } else if (filter === 'active' || filter === 'caring') {
       matchesStatus = ['new', 'discovery', 'qualified', 'considering', 'negotiating', 'deposit_process'].includes(customer.stageId);
     } else if (filter === 'won') {
@@ -63,21 +62,26 @@ export function filterCustomers(customers, query = '', filter = 'all', sort = 'u
   return filtered.sort((a, b) => {
     if (sort === 'urgency') {
       if (a.attention !== b.attention) return a.attention ? -1 : 1;
-      if ((b.pendingAnalysis || 0) !== (a.pendingAnalysis || 0)) return (b.pendingAnalysis || 0) - (a.pendingAnalysis || 0);
-      return (timestamp(b.updatedAt) || 0) - (timestamp(a.updatedAt) || 0);
+      if (a.attention && b.attention && (a.attentionRank || 0) !== (b.attentionRank || 0)) {
+        return (b.attentionRank || 0) - (a.attentionRank || 0);
+      }
+      if (a.attention && b.attention && a.lastMessageAt && b.lastMessageAt) {
+        return timestamp(a.lastMessageAt) - timestamp(b.lastMessageAt);
+      }
+      return (timestamp(b.lastMessageAt || b.updatedAt) || 0) - (timestamp(a.lastMessageAt || a.updatedAt) || 0);
     }
     if (sort === 'waiting') {
-      const waitA = a.waitingSince ? timestamp(a.waitingSince) : (timestamp(a.lastMessageTime) || 0);
-      const waitB = b.waitingSince ? timestamp(b.waitingSince) : (timestamp(b.lastMessageTime) || 0);
-      return waitA - waitB;
+      const waitA = timestamp(a.waitingSince) || Infinity;
+      const waitB = timestamp(b.waitingSince) || Infinity;
+      return waitA === waitB ? 0 : waitA - waitB;
     }
     if (sort === 'recent') {
-      return (timestamp(b.updatedAt) || 0) - (timestamp(a.updatedAt) || 0);
+      return (timestamp(b.lastMessageAt) || 0) - (timestamp(a.lastMessageAt) || 0);
     }
     if (sort === 'deadline') {
-      const minDueA = Math.min(...(a.tasks || []).filter((t) => !t.completed).map((t) => timestamp(t.ends_at) || Infinity), Infinity);
-      const minDueB = Math.min(...(b.tasks || []).filter((t) => !t.completed).map((t) => timestamp(t.ends_at) || Infinity), Infinity);
-      return minDueA - minDueB;
+      const minDueA = timestamp(a.nextDueAt) || Infinity;
+      const minDueB = timestamp(b.nextDueAt) || Infinity;
+      return minDueA === minDueB ? 0 : minDueA - minDueB;
     }
     return 0;
   });
@@ -108,7 +112,7 @@ export function taskGroups(tasks, now = Date.now()) {
   return [
     ['live', 'Đang diễn ra', (task) => !task.completed && task.status !== 'needs_review' && timestamp(task.starts_at) <= now && timestamp(task.ends_at) > now],
     ['upcoming', 'Sắp diễn ra', (task) => !task.completed && task.status !== 'needs_review' && timestamp(task.starts_at) > now],
-    ['overdue', 'Cần cập nhật trạng thái', (task) => !task.completed && task.status !== 'needs_review' && timestamp(task.ends_at) <= now],
+    ['overdue', 'Cần cập nhật trạng thái', (task) => !task.completed && task.status !== 'needs_review' && timestamp(task.ends_at || task.due_at) <= now],
     ['unscheduled', 'Cần xếp lịch', (task) => !task.completed && task.status !== 'needs_review' && !Number.isFinite(timestamp(task.starts_at))],
     ['review', 'Cần duyệt', (task) => task.status === 'needs_review'],
     ['completed', 'Hoàn thành', (task) => task.completed],
@@ -152,6 +156,20 @@ export function toWorkspaceCustomer(item, detail, savedDraft, index = 0, now = D
   const lastHumanRole = messages.findLast((message) => message.role === 'customer' || message.role === 'sales')?.role
     ?? detail?.last_human_sender_role;
   const canSuggestReply = lastHumanRole === 'customer';
+  const latestLoaded = messages.at(-1);
+  // A realtime inbox refresh can be newer than the cached thread.
+  const useLoadedPreview = latestLoaded && (
+    !item.last_message_at || timestamp(latestLoaded.sentAt) >= timestamp(item.last_message_at)
+  );
+  const lastMessageAt = useLoadedPreview ? latestLoaded.sentAt : item.last_message_at;
+  const lastMessageRole = useLoadedPreview ? latestLoaded.role : item.last_sender_role;
+  const preview = useLoadedPreview ? latestLoaded.content : item.last_message;
+  const isOpen = !['won', 'lost'].includes(stageId);
+  const waiting = isOpen && (lastHumanRole || item.last_sender_role) === 'customer';
+  const overdue = isOpen && (item.important_overdue_count > 0 || tasks.some((task) =>
+    !task.completed && task.status !== 'needs_review' && ['high', 'urgent'].includes(task.priority)
+    && timestamp(task.ends_at || task.due_at) <= now));
+  const inactive = isOpen && now - timestamp(lastMessageAt) >= 7 * 24 * 60 * 60 * 1000;
   const draftSeq = savedDraft?.based_on_message_seq;
   const draftContextKnown = savedDraft?.reply_version === 2 && Number.isInteger(draftSeq);
   const draftStale = Boolean(savedDraft && (!draftContextKnown || lastSeq > draftSeq || !canSuggestReply));
@@ -159,8 +177,37 @@ export function toWorkspaceCustomer(item, detail, savedDraft, index = 0, now = D
     title: m.action, event_type: m.event_type, occurred_at: m.occurred_at || m.created_at,
     source_message_id: m.evidence?.[0]?.message_id || m.source_message_ids?.[0],
   })) : (detail?.memory?.timeline || []);
-  const events = timeline.map((event, eventIndex) => ({
-    id: `${item.conversation_id}-event-${eventIndex}`, time: event.occurred_at || 'Chưa rõ thời gian', text: event.description || event.title,
+  const timelineEntries = detail?.activities ? [
+    ...timeline,
+    ...detail.activities.map((activity) => {
+      const previousStage = stageLabels[activity.previous_stage]?.[0];
+      const newStage = stageLabels[activity.stage]?.[0];
+      const taskAction = { cancelled: 'Đã hủy', completed: 'Đã hoàn thành' }[activity.status] || 'Đã cập nhật';
+      const labels = {
+        created: 'Hồ sơ khách được tạo',
+        note: `Ghi chú nội bộ · ${activity.text}`,
+        test_drive_requested: `Yêu cầu lái thử ${activity.model} · ${activity.location}`,
+        assignment: 'Đã bàn giao khách cho tư vấn viên khác',
+        lead_stage: newStage ? [previousStage, newStage].filter(Boolean).join(' → ') : 'Dùng lại giai đoạn AI đề xuất',
+        appointment: `${taskAction} lịch hẹn · ${activity.title}`,
+        task: `${taskAction} công việc · ${activity.title}`,
+      };
+      return { id: activity.id, occurred_at: activity.occurred_at, description: [labels[activity.kind], activity.reason].filter(Boolean).join(' · '),
+        event_type: activity.kind, actor_id: activity.actor_id, source_message_id: activity.source_message_id };
+    }),
+    ...(detail.tasks || []).map((task) => ({
+      id: task.id, occurred_at: task.created_at,
+      description: `${task.item_type === 'appointment' ? 'Đã tạo lịch hẹn' : 'Đã tạo công việc'} · ${task.title}`,
+      event_type: task.item_type, source_message_id: task.source_message_ids?.[0],
+    })),
+    ...(detail.messages || []).filter((message) => ['customer', 'sales'].includes(message.sender_role)).map((message) => ({
+      id: message.id, occurred_at: message.sent_at,
+      description: `${message.sender_role === 'customer' ? 'Khách nhắn' : 'Tư vấn viên nhắn'} · ${message.content.slice(0, 140)}`,
+      event_type: 'message', source_message_id: message.id,
+    })),
+  ].sort((a, b) => (timestamp(b.occurred_at) || 0) - (timestamp(a.occurred_at) || 0)).slice(0, 50) : timeline;
+  const events = timelineEntries.map((event, eventIndex) => ({
+    id: event.id || `${item.conversation_id}-event-${eventIndex}`, time: displayDateTime(event.occurred_at), text: event.description || event.title,
     type: event.event_type || 'general',
     tone: ['amber', 'blue', 'green', 'gray'][eventIndex % 4], sourceMessageId: sourceAllowed(event.source_message_id) ? event.source_message_id : null,
   }));
@@ -173,15 +220,19 @@ export function toWorkspaceCustomer(item, detail, savedDraft, index = 0, now = D
 
   return {
     id: item.conversation_id, customerId: item.customer_id, name,
+    linkedCustomer: Boolean(detail?.linked_customer), unreadCount: item.unread_count || 0,
     initials: name.split(/\s+/).filter(Boolean).at(-1)?.charAt(0) || 'K', color: palette[index % palette.length],
     model, primaryModel, image: primaryModel ? `/vehicles/vf-${primaryModel.toLowerCase()}.jpg` : null, segment: 'Thông tin sản phẩm',
     budget: profile.budget_notes || formatMoney(profile.budget_vnd) || item.budget_notes || formatMoney(item.budget_vnd) || 'Chưa xác định',
     deposit: formatMoney(profile.down_payment_vnd), payment: ({ cash: 'Trả thẳng', installment: 'Trả góp', mixed: 'Kết hợp' })[profile.payment_method] || profile.payment_method || 'Chưa xác định',
     location: detail?.customer_location || item.location || 'Chưa cập nhật', phone: item.phone || 'Chưa cập nhật',
     stageId, stage, tone,
-    attention: (detail ? messages.at(-1)?.role === 'customer' || tasks.some((task) => !task.completed && task.status !== 'needs_review' && ['high', 'urgent'].includes(task.priority) && timestamp(task.ends_at) <= now) : item.last_sender_role === 'customer' || item.important_overdue_count > 0),
-    attentionReason: (detail ? messages.at(-1)?.role : item.last_sender_role) === 'customer' ? 'Khách đang chờ phản hồi' : 'Công việc quan trọng cần cập nhật trạng thái',
-    preview: String(item.last_message || 'Chưa có tin nhắn').replace(/^\[Mẫu\]\s*/i, '').trim(), time: displayTime(updatedAt), lastMessageTime: displayTime(item.last_message_at),
+    attention: waiting || overdue || inactive,
+    attentionRank: waiting ? 3 : overdue ? 2 : inactive ? 1 : 0,
+    attentionReason: waiting ? 'Khách đang chờ phản hồi' : overdue ? 'Công việc quan trọng quá hạn' : inactive ? 'Chưa có trao đổi trong 7 ngày' : '',
+    lastMessageAt, dueToday: item.due_today_count > 0, nextDueAt: item.next_due_at,
+    preview: String(preview || 'Chưa có tin nhắn').replace(/^\[Mẫu\]\s*/i, '').trim(),
+    time: displayTime(updatedAt), lastMessageTime: displayTime(lastMessageAt), lastMessageRole,
     messages, messageTotal: detail?.message_total ?? item.message_total ?? messages.length, nextBeforeSeq: detail?.next_before_seq, tasks, profile, analysisVersion: detail?.analysis_version ?? item.analysis_version ?? 0,
     summary: detail?.memory?.quick_summary || '', draft: savedDraft?.text || '',
     intelligence: customerIntelligence(detail?.memory, profile, sourceAllowed),
@@ -200,7 +251,7 @@ export function toWorkspaceCustomer(item, detail, savedDraft, index = 0, now = D
     competitorModels: profile.competitor_models || item.competitor_models || [],
     maxMonthlyPayment: formatMoney(profile.max_monthly_payment_vnd),
     loanTermYears: profile.loan_term_years ? `${profile.loan_term_years} năm` : '',
-    waitingSince: item.waiting_since || detail?.waiting_since || null,
+    waitingSince: waiting ? item.waiting_since || detail?.waiting_since || lastMessageAt : null,
     unresolvedQuestions: profile.unresolved_questions || [],
     buyingSignals: profile.buying_signals || [],
     facts: (profile.facts || []).map((fact) => ({ ...fact, source_message_ids: (fact.source_message_ids || []).filter(sourceAllowed) })),

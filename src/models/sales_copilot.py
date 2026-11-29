@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class SenderRole(StrEnum):
@@ -76,7 +76,10 @@ class ChatMessageBase(BaseModel):
 
 
 class ChatMessageCreate(ChatMessageBase):
-    pass
+    @field_validator("content", mode="before")
+    @classmethod
+    def strip_content(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
 
 
 class ChatMessageResponse(ChatMessageBase):
@@ -85,6 +88,11 @@ class ChatMessageResponse(ChatMessageBase):
     seq: int
     sent_at: datetime
 
+    @field_validator("sent_at")
+    @classmethod
+    def wire_time(cls, value: datetime) -> datetime:
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
 
 class ConversationResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -92,6 +100,7 @@ class ConversationResponse(BaseModel):
     customer_id: str
     customer_name: str
     customer_location: str | None = None
+    linked_customer: bool = False
     last_analyzed_at: datetime | None = None
     analysis_version: int = 0
     requires_reanalysis: bool = False
@@ -104,6 +113,7 @@ class ConversationResponse(BaseModel):
     memory: dict[str, Any] = Field(default_factory=dict)
     tasks: list[dict[str, Any]] = Field(default_factory=list)
     milestones: list[dict[str, Any]] = Field(default_factory=list)
+    activities: list[dict[str, Any]] = Field(default_factory=list)
     lead_status: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -244,3 +254,8 @@ class SalesNotification(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
     read_at: datetime | None = None
     created_at: datetime
+
+    @field_validator("read_at", "created_at")
+    @classmethod
+    def wire_time(cls, value: datetime | None) -> datetime | None:
+        return value.replace(tzinfo=UTC) if value is not None and value.tzinfo is None else value

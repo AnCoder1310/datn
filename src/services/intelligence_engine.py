@@ -6,6 +6,7 @@ import json
 import re
 from copy import deepcopy
 from hashlib import sha256
+from starlette.concurrency import run_in_threadpool
 
 from src.config import get_settings
 from src.integrations.customer_intelligence_store import (
@@ -17,6 +18,8 @@ from src.integrations.customer_intelligence_store import (
 )
 from src.models.customer_intelligence import Extraction, MessageTaskSuggestions, Recap
 from src.models.sales_copilot import CustomerProfileSnapshot
+from src.services.advisor_availability import check_suggested_appointments
+from src.services.appointment_intent import customer_appointment_proposal
 from src.services.customer_history import answer_history
 from src.services.customer_pii import CustomerModelError, CustomerPII
 
@@ -40,7 +43,7 @@ deposit_agreed: khách đồng ý bước đặt cọc, không phải hỏi về
 needs_understood: đã đủ dòng xe, nhu cầu, điều kiện tư vấn.
 quote_sent/test_drive_completed/deposit_received/contract_signed/delivered chỉ việc ĐÃ xảy ra.
 decision_changed=true chỉ khi khách thực sự thay đổi quyết định mua; không dùng cho một hoạt động mới.
-appointment/follow_up chỉ hành động sales nhận làm SAU lượt trao đổi, accepted và deferred cần bằng chứng sales.
+appointment/follow_up gồm hành động sales nhận làm sau lượt trao đổi và đề nghị đặt, đổi hoặc hủy lịch rõ ràng của khách (gọi tư vấn, gặp, xem xe, lái thử). Đề nghị chưa được sales nhận làm dùng accepted=false. accepted và deferred cần bằng chứng sales. Với đề nghị của khách hãy trích nguyên câu thể hiện yêu cầu, gồm cả thời gian/địa điểm nếu khách nêu. Giữ starts_at, ends_at, location trống nếu khách chưa nêu. Quy chiếu ngày tương đối theo sent_at của chính tin nhắn đó.
 Hỏi giá/chính sách và trả lời ngay không phải công việc. Lời hứa có điều kiện chưa đạt: conditional=true.
 Sửa/hủy cần target_task_id từ tasks; thu hồi sự kiện cần target_event_id từ state.
 Milestone từ công việc đã hoàn thành cần target_task_id để liên kết cùng sự kiện.
@@ -250,9 +253,10 @@ class IntelligenceEngine:
 
     async def analyze(self, conversation_id, advisor_id):
         self.enabled()
-        customer_id = self.repo.owned_conversation(conversation_id, advisor_id)["customer_id"]
-        self.store.authorize(customer_id, advisor_id)
-        capture = self.store.capture(customer_id)
+        with self.repo.conversation_read(conversation_id, advisor_id) as conn:
+            customer_id = self.repo.owned_conversation(conversation_id, advisor_id, connection=conn)["customer_id"]
+            capture = self.store.capture(customer_id, conn)
+            tasks = self.repo.list_tasks_for_customer(customer_id, connection=conn)
         previous = capture["previous"] or {}
         messages = capture["messages"]
         if not messages:
@@ -267,6 +271,7 @@ class IntelligenceEngine:
         base = {} if rebuild else previous
         new = messages if rebuild else [m for m in messages if m["id"] not in old_hashes]
         pii.mask(encoded(messages))
+        original = {m["id"]: m for m in messages}
         masked = {m["id"]: {**m, "content": pii.mask(m["content"])} for m in messages}
         profile = deepcopy(base.get("profile", CustomerProfileSnapshot().model_dump()))
         topics = {t["topic"].casefold(): t for t in base.get("topics", [])}
@@ -283,7 +288,6 @@ class IntelligenceEngine:
             size += len(m["content"])
         if chunk:
             chunks.append(chunk)
-        tasks = self.repo.list_tasks_for_customer(customer_id)
         for chunk in chunks:
             result = await pii.ask(
                 EXTRACT,
@@ -349,7 +353,10 @@ class IntelligenceEngine:
                 events.append(e)
                 fresh_events.append(e)
                 sales_acceptance = any(masked[x["message_id"]]["sender_role"] == "sales" for x in e["evidence"])
-                if (
+                customer_request = customer_appointment_proposal(e, original)
+                if customer_request:
+                    proposals.append(customer_request)
+                elif (
                     e["event_type"] in ("follow_up", "appointment")
                     and e["accepted"]
                     and e["deferred"]
@@ -419,15 +426,17 @@ class IntelligenceEngine:
             "message_hashes": hashes,
             "messages": messages,
         }
-        published = self.store.publish(customer_id, capture, payload, pii.encrypt(), proposals)
-        return {
-            "status": "success",
-            "analysis_id": published["analysis_id"],
-            "profile": profile,
-            "memory": self.repo.get_memory(conversation_id),
-            "lead_status": stage,
-            "tasks": self.repo.list_tasks_for_customer(customer_id),
-        }
+        published = self.store.publish(customer_id, advisor_id, capture, payload, pii.encrypt(), proposals)
+        with self.repo.conversation_read(conversation_id, advisor_id) as conn:
+            metadata = self.repo.get_conversation_metadata(conversation_id, connection=conn)
+            return {
+                "status": "success",
+                "analysis_id": published["analysis_id"],
+                "profile": profile,
+                "memory": metadata["memory"],
+                "lead_status": stage,
+                "tasks": self.repo.list_tasks_for_customer(customer_id, connection=conn),
+            }
 
     async def chat(self, customer_id, advisor_id, analysis_id, query):
         self.enabled()
@@ -536,6 +545,6 @@ class IntelligenceEngine:
         return {
             "message_id": message_id,
             "message_excerpt": target["content"],
-            "tasks": tasks,
+            "tasks": await run_in_threadpool(check_suggested_appointments, self.repo, advisor_id, tasks),
         }
 

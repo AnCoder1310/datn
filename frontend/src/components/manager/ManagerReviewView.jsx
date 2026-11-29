@@ -1,15 +1,22 @@
+import { History } from "lucide-react";
+import { ManagerPageHeading } from "./ManagerPageHeading";
+import "./managerContent.css";
 import { useMemo, useState } from "react";
 import { managerApi } from "../../api/managerApi";
 import { practiceApi } from "../../api/practiceApi";
+import { useLiveEvent } from '../../realtime/useLiveEvent';
 import { useLoad } from "../../hooks/useLoad";
 import { fmtScore } from "../../utils/scoreFormat";
-import { ManagerTopNav } from "../layout/ManagerTopNav";
+import { TableAccount } from "../common/tablePreferences.js";
+import { ManagerLayout } from "../layout/ManagerSidebar";
 import { ManagerReviewModal } from "./ManagerReviewModal";
 import { ManagerAssignmentsView } from "./ManagerAssignmentsView";
 import { ManagerAccountsView } from "./ManagerAccountsView";
 import { ManagerScenariosView } from "./ManagerScenariosView";
 import { ManagerAuditView } from "./ManagerAuditView";
 import { ManagerShowroomsView } from "./ManagerShowroomsView";
+import { DataTable } from "../common/DataTable";
+import { useTableQuery } from "../common/useTableQuery";
 import { ManagerDashboard } from "./ManagerDashboard";
 import "./managerDashboard.css";
 
@@ -26,78 +33,68 @@ function statusLabel(attempt) {
   return "Chờ duyệt";
 }
 
-function HistoryTable({ history, advisorNames, scenarioNames, onOpenReview }) {
-  const { status, data, error, reload } = history;
-  const rows = data || [];
-  return (
-    <section className="md-panel" aria-labelledby="md-history-h">
-      <div className="md-panel-head">
-        <h2 id="md-history-h" className="md-panel-title">Lịch sử luyện tập toàn đội ngũ</h2>
-        <button type="button" className="md-btn md-btn--outline" onClick={reload}>Làm mới</button>
-      </div>
-      {status === "loading" && <p className="md-state" role="status">Đang tải…</p>}
-      {status === "error" && (
-        <p className="md-state md-state--error" role="alert">
-          {error} <button type="button" className="md-link-btn" onClick={reload}>Thử lại</button>
-        </p>
-      )}
-      {status === "ready" && rows.length === 0 && <p className="md-state">Chưa có phiên luyện tập nào được hoàn thành.</p>}
-      {status === "ready" && rows.length > 0 && (
-        <div className="md-table-scroll">
-          <table className="md-queue">
-            <thead>
-              <tr>
-                <th scope="col">Tư vấn viên</th>
-                <th scope="col">Tình huống</th>
-                <th scope="col">Hoàn thành</th>
-                <th scope="col">Trạng thái</th>
-                <th scope="col" className="md-right">Điểm</th>
-                <th scope="col"><span className="md-sr">Thao tác</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((attempt) => {
-                const name = advisorNames[attempt.advisor_id] || attempt.advisor_id;
-                const score = attempt.approved_score ?? attempt.ai_score;
-                return (
-                  <tr key={attempt.session_id}>
-                    <td className="md-strong">{name}</td>
-                    <td>{scenarioNames[attempt.scenario_id] || attempt.scenario_id}</td>
-                    <td className="md-age">{formatDate(attempt.completed_at)}</td>
-                    <td>{statusLabel(attempt)}</td>
-                    <td className="md-right md-strong">
-                      {score == null ? "—" : `${attempt.approved_score == null ? "AI " : ""}${fmtScore(score)} / 3`}
-                    </td>
-                    <td className="md-right">
-                      <button type="button" className="md-btn md-btn--outline" aria-label={`Xem bài của ${name}`} onClick={() => onOpenReview(attempt.session_id)}>
-                        {attempt.review_status === "manager_approved" ? "Xem" : "Duyệt"}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
+function HistoryTable({ advisorNames, scenarioNames, onOpenReview, refreshToken }) {
+  const controls = useTableQuery({ defaultSort: { id: 'completed', order: 'desc' } });
+  const { query } = controls;
+  const load = useLoad(() => managerApi.getAttemptPage(query), JSON.stringify([query, refreshToken]), 'Không thể tải lịch sử luyện tập.');
+  const statuses = [{ value: 'approved', label: 'Đã duyệt' }, { value: 'pending', label: 'Chờ duyệt' },
+    { value: 'failed', label: 'Chấm điểm thất bại' }];
+  const options = items => Object.entries(items).map(([value, label]) => ({ value, label }));
+  const name = attempt => advisorNames[attempt.advisor_id] || attempt.advisor_id;
+  const columns = [
+    { id: 'advisor', label: 'Tư vấn viên', required: true, value: name },
+    { id: 'scenario', label: 'Kịch bản', value: row => scenarioNames[row.scenario_id] || row.scenario_id },
+    { id: 'completed', label: 'Hoàn thành', sortable: true, value: row => formatDate(row.completed_at) },
+    { id: 'status', label: 'Trạng thái', value: statusLabel, render: row => {
+      const tone = row.review_status === 'manager_approved' ? 'success' : row.evaluation_status === 'failed' ? 'danger'
+        : row.evaluation_status === 'pending' ? 'info' : 'warning';
+      return <span className="ui-status-badge" data-tone={tone}>{statusLabel(row)}</span>;
+    } },
+    { id: 'score', label: 'Điểm', render: row => {
+      const score = row.approved_score ?? row.ai_score;
+      return score == null ? '—' : `${row.approved_score == null ? 'AI ' : ''}${fmtScore(score)} / 3`;
+    } },
+    { id: 'session', label: 'Mã phiên', hidden: true, value: row => row.session_id },
+    { id: 'action', label: 'Thao tác', required: true,
+      render: row => <button type="button" aria-label={`Xem bài của ${name(row)}`} onClick={() => onOpenReview(row.session_id)}>
+        {row.evaluation_status === 'complete' && row.review_status !== 'manager_approved' ? 'Duyệt' : 'Xem'}
+      </button> },
+  ];
+  return <section className="md-panel manager-directory">
+    <DataTable id="training-history" title="Lịch sử luyện tập toàn đội" columns={columns} rowKey={row => row.session_id}
+      rows={load.data?.items} searchLabel="Tìm tư vấn viên, kịch bản hoặc mã phiên…"
+      status={load.isRefreshing ? 'loading' : load.status} error={load.error} onRefresh={load.reload}
+      empty="Chưa có phiên luyện tập nào được hoàn thành."
+      filters={[{ id: 'advisor_id', label: 'Tất cả tư vấn viên', options: options(advisorNames) },
+        { id: 'scenario_id', label: 'Tất cả kịch bản', options: options(scenarioNames) },
+        { id: 'status', label: 'Tất cả trạng thái', options: statuses }]}
+      remote={{ controls, total: load.data?.total_items || 0 }} />
+  </section>;
 }
 
-export function ManagerReviewView({ currentUser, onLogout }) {
-  const [activeTab, setActiveTab] = useState("dashboard");
+export function ManagerReviewView({ currentUser, onLogout, notificationButton, target }) {
+  const [nav, setNav] = useState({ page: "dashboard", target });
+  const activeTab = nav.target === target ? nav.page : target?.page || nav.page;
+  const setActiveTab = (page) => setNav({ page, target });
   const [selected, setSelected] = useState(null);
   const [actionError, setActionError] = useState("");
   const [refreshToken, setRefreshToken] = useState(0);
 
   const queueLoad = useLoad(() => managerApi.getReviewQueue(), "queue", "Không thể tải hàng đợi duyệt.");
-  const historyLoad = useLoad(
-    () => (activeTab === "reports" ? managerApi.getManagerHistory({ limit: 50 }) : Promise.resolve([])),
-    `history-${activeTab === "reports" ? "on" : "off"}-${refreshToken}`,
-    "Không thể tải lịch sử luyện tập.",
-  );
   const advisorsLoad = useLoad(() => managerApi.getAdvisors().catch(() => []), "advisors");
   const scenariosLoad = useLoad(() => practiceApi.getScenarios().catch(() => []), "scenarios");
+
+  useLiveEvent(({ event_type, payload }) => {
+    const ready = event_type === 'live.ready';
+    if (ready || (event_type === 'manager.changed' && payload.state === 'practice')) {
+      queueLoad.reload();
+      setRefreshToken((previous) => previous + 1);
+    }
+    if (ready || (event_type === 'manager.changed' && payload.state === 'account')) {
+      advisorsLoad.reload();
+    }
+    if (ready) scenariosLoad.reload();
+  });
 
   const queue = useMemo(() => [...(queueLoad.data || [])].sort(byOldest), [queueLoad.data]);
   const advisorNames = useMemo(
@@ -125,11 +122,20 @@ export function ManagerReviewView({ currentUser, onLogout }) {
   const nextId = (queueIndex >= 0 ? queue[queueIndex + 1]?.session_id : undefined) ?? others[0]?.session_id;
 
   const approve = async (decision) => {
-    await managerApi.approveReview(currentId, decision);
+    try {
+      await managerApi.approveReview(currentId, decision);
+    } catch (error) {
+      const latest = await managerApi.getReviewDetail(currentId).catch(() => null);
+      if (!latest?.manager_review) throw error;
+      setSelected(latest);
+      queueLoad.reload();
+      setRefreshToken((value) => value + 1);
+      return;
+    }
     queueLoad.reload();
     setRefreshToken((value) => value + 1);
+    setSelected(null);
     if (nextId) await openReview(nextId);
-    else setSelected(null);
   };
 
   const skip = () => {
@@ -137,15 +143,15 @@ export function ManagerReviewView({ currentUser, onLogout }) {
   };
 
   return (
-    <div className="manager-app-layout">
-      <ManagerTopNav
+    <TableAccount.Provider value={currentUser?.user_id}>
+    <ManagerLayout
         activeTab={activeTab}
         onTabChange={setActiveTab}
         currentUser={currentUser}
         pendingCount={queue.length}
+        notificationButton={notificationButton}
         onLogout={onLogout}
-      />
-      <main className="manager-app-content">
+    >
         {actionError && (
           <p className="md-state md-state--error" role="alert">
             {actionError} <button type="button" className="md-link-btn" onClick={() => setActionError("")}>Đóng</button>
@@ -154,7 +160,7 @@ export function ManagerReviewView({ currentUser, onLogout }) {
         {activeTab === "assignments" && <ManagerAssignmentsView onNavigateTab={setActiveTab} />}
         {activeTab === "accounts" && <ManagerAccountsView />}
         {activeTab === "showrooms" && <ManagerShowroomsView />}
-        {activeTab === "scenarios" && <ManagerScenariosView />}
+        {activeTab === "scenarios" && <ManagerScenariosView onScenariosChanged={scenariosLoad.reload} />}
         {activeTab === "audit" && <ManagerAuditView />}
         {activeTab === "dashboard" && (
           <ManagerDashboard
@@ -171,16 +177,11 @@ export function ManagerReviewView({ currentUser, onLogout }) {
         )}
         {activeTab === "reports" && (
           <>
-            <div className="md-page-head">
-              <div>
-                <h1>Lịch sử luyện tập</h1>
-                <p>Mọi bài luyện của đội ngũ, mới nhất lên trước.</p>
-              </div>
-            </div>
-            <HistoryTable history={historyLoad} advisorNames={advisorNames} scenarioNames={scenarioNames} onOpenReview={openReview} />
+            <ManagerPageHeading icon={History} title="Lịch sử luyện tập"
+              description="Xem lại bài luyện và duyệt kết quả của đội ngũ." />
+            <HistoryTable advisorNames={advisorNames} scenarioNames={scenarioNames} onOpenReview={openReview} refreshToken={refreshToken} />
           </>
         )}
-      </main>
 
       {selected && (
         <ManagerReviewModal
@@ -194,6 +195,7 @@ export function ManagerReviewView({ currentUser, onLogout }) {
           onSkip={skip}
         />
       )}
-    </div>
+    </ManagerLayout>
+    </TableAccount.Provider>
   );
 }

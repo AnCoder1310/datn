@@ -28,5 +28,5 @@ export function useLoad(loader, key = '', fallbackError = 'Không thể tải d�
   let status = 'loading';
   if (settled) status = result.error ? 'error' : 'ready';
   else if (result?.data != null) status = 'ready';
-  return { status, data: result?.data ?? null, error: settled ? result.error : '', reload, setData: (updater) => setResult((current) => (current ? { ...current, data: typeof updater === 'function' ? updater(current.data) : updater } : current)) };
+  return { status, isRefreshing: !settled, data: result?.data ?? null, error: settled ? result.error : '', reload, setData: (updater) => setResult((current) => (current ? { ...current, data: typeof updater === 'function' ? updater(current.data) : updater } : current)) };
 }

@@ -120,6 +120,28 @@ def test_review_approval_requires_schedule_and_does_not_publish_early(agenda):
     assert len(service.calendar(OWNER, date(2026, 10, 16))["items"]) == 1
 
 
+def test_legacy_appointment_without_location_can_be_completed_but_not_rescheduled(agenda):
+    repo, _, client = agenda
+    customer = repo.create_customer(name="Khách đã lái thử", advisor_id=OWNER)
+    conversation = repo.get_or_create_conversation(customer)
+    task_id = task(repo, customer=customer, conversation=conversation, item_type="appointment",
+                   starts_at=NOW, ends_at=NOW + timedelta(hours=1))
+    url = f"/api/v1/sales-copilot/tasks/{task_id}"
+    later = {"starts_at": (NOW + timedelta(days=1)).isoformat(),
+             "ends_at": (NOW + timedelta(days=1, hours=1)).isoformat()}
+    rejected = client.patch(url, json=later)
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"] == "Lịch hẹn cần địa điểm."
+
+    completed = client.patch(url, json={"status": "completed"})
+    assert completed.status_code == 200
+    item = completed.json()["task"]
+    assert item["status"] == "completed" and item["completed_at"]
+    assert item["location"] is None and item["starts_at"] == NOW.isoformat()
+    assert client.patch(url, json={"status": "completed"}).json()["task"] == item
+    assert client.patch(url, json={"status": "pending"}).status_code == 422
+
+
 def test_calendar_monday_boundaries_and_midnight_intersection(agenda):
     _, service, client = agenda
     for start, end in [("2026-10-11T23:00:00+07:00", "2026-10-12T01:00:00+07:00"),
@@ -192,8 +214,154 @@ def test_dashboard_reads_are_bounded_and_never_create_conversations(agenda):
     finally:
         event.remove(repo.engine, "before_cursor_execute", capture)
     assert response.status_code == 200 and len(response.json()["message_activity"]) == 30
-    assert len(statements) == 7 and all(statement.lstrip().upper().startswith("SELECT") for statement in statements)
+    assert len(statements) == 9 and all(statement.lstrip().upper().startswith("SELECT") for statement in statements)
     with repo.engine.connect() as conn:
         assert not conn.execute(select(repo.conversations)).all()
     assert client.get("/api/v1/sales-copilot/dashboard?activity_days=8").status_code == 422
     assert client.get("/api/v1/sales-copilot/calendar?week_start=invalid").status_code == 422
+
+
+def test_dashboard_appointment_sections_respect_local_day_status_and_owner(agenda):
+    _, service, _ = agenda
+
+    def add(title, start, *, kind="appointment", owner=OWNER, status="pending"):
+        values = {"title": title, "starts_at": start, "ends_at": start + timedelta(minutes=30),
+                  "item_type": kind, "location": "Showroom", "status": status}
+        return service.create(owner, values)
+
+    now = datetime(2026, 10, 18, 16, 55, tzinfo=UTC)
+    add("Hôm nay", now - timedelta(hours=1))
+    add("Ngày mai", now + timedelta(minutes=5))
+    add("Đã hủy", now + timedelta(minutes=9), status="cancelled")
+    add("Đã xong", now - timedelta(hours=2), status="completed")
+    add("Việc cá nhân", now, kind="task")
+    add("Lịch người khác", now, owner="another-advisor")
+
+    result = service.dashboard(OWNER, now=now)
+    assert [item["title"] for item in result["today_appointments"]] == ["Hôm nay"]
+    assert [item["title"] for item in result["upcoming_appointments"]] == ["Ngày mai"]
+
+
+def test_concurrent_appointments_for_one_advisor_cannot_overlap(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from src.integrations.sales_copilot_repository import AppointmentConflictError
+
+    repo = SQLSalesCopilotRepository(f"sqlite:///{tmp_path / 'schedule.db'}")
+    service = SalesAgendaService(repo)
+    ready = Barrier(2)
+    first_slot = {"item_type": "appointment", "title": "Lái thử", "location": "Showroom",
+                  "starts_at": NOW, "ends_at": NOW + timedelta(hours=1)}
+
+    def create():
+        ready.wait(timeout=5)
+        try:
+            return service.create(OWNER, first_slot)["id"]
+        except AppointmentConflictError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        ids = [future.result(timeout=10) for future in [workers.submit(create), workers.submit(create)]]
+    existing, = [task_id for task_id in ids if task_id]
+    adjacent = service.create(OWNER, first_slot | {"starts_at": first_slot["ends_at"], "ends_at": NOW + timedelta(hours=2)})
+    with pytest.raises(AppointmentConflictError):
+        service.edit(OWNER, adjacent["id"], {"starts_at": NOW, "ends_at": first_slot["ends_at"]})
+    service.edit(OWNER, existing, {"status": "cancelled"})
+    assert service.edit(OWNER, adjacent["id"], {"starts_at": NOW})["starts_at"] == NOW.isoformat()
+
+
+def test_rescheduling_preserves_location_and_rejects_plain_tasks(agenda):
+    _, service, client = agenda
+    base = "/api/v1/sales-copilot"
+    task_item = service.create(OWNER, {"title": "Gọi khách"})
+    assert client.post(f"{base}/appointments/{task_item['id']}/reschedule", json=INTERVAL).status_code == 404
+    source = service.create(OWNER, {"title": "Lái thử", "item_type": "appointment", "location": "Showroom",
+                                    "starts_at": NOW + timedelta(hours=1), "ends_at": NOW + timedelta(hours=2)})
+    result = client.post(f"{base}/appointments/{source['id']}/reschedule", json=INTERVAL)
+    assert result.status_code == 200
+    assert service.get(OWNER, source["id"])["location"] == "Showroom"
+
+
+def test_terminal_appointment_and_repeated_completion(agenda, monkeypatch):
+    repo, service, client = agenda
+    start = NOW + timedelta(days=1)
+    item = service.create(OWNER, {"title": "Lái thử", "item_type": "appointment", "location": "Showroom",
+                                  "starts_at": start, "ends_at": start + timedelta(hours=1)})
+    events = []
+    original = repo.emit_agenda
+
+    def capture(*args, **kwargs):
+        events.append(kwargs["state"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(repo, "emit_agenda", capture)
+    path = f"/api/v1/sales-copilot/tasks/{item['id']}"
+    completed = client.patch(path, json={"status": "completed"}).json()["task"]
+    replay = client.patch(path, json={"status": "completed"}).json()["task"]
+    assert completed["completed_at"] and replay == completed and replay["location"] == "Showroom"
+    assert client.patch(path, json={"status": "cancelled"}).status_code == 200
+    assert client.patch(path, json={"status": "cancelled"}).status_code == 200
+    assert client.patch(path, json={"status": "pending", "item_type": "task"}).status_code == 422
+    assert service.get(OWNER, item["id"])["status"] == "cancelled"
+    assert events == ["updated", "cancelled"]
+
+
+def test_task_evidence_and_edits_use_the_same_scope_as_reads(agenda):
+    repo, service, client = agenda
+    own = repo.create_customer(name="Của tôi", advisor_id=OWNER)
+    conv = repo.get_or_create_conversation(own)
+    other = repo.create_customer(name="Khách khác của tôi", advisor_id=OWNER)
+    other_conv = repo.get_or_create_conversation(other)
+    wrong_source = repo.add_message(other_conv, "customer", "Tin của khách khác")
+    own_source = repo.add_message(conv, "customer", "Tin của khách này")
+    path = f"/api/v1/sales-copilot/conversations/{conv}/tasks"
+    assert client.post(path, json={"title": "Báo giá", "source_message_ids": [wrong_source.id]}).status_code == 422
+    assert not repo.list_tasks_for_customer(own)
+    assert client.post(path, json={"title": "Báo giá", "source_message_ids": [own_source.id]}).status_code == 201
+    other_task = task(repo, customer=own, conversation=conv, owner="another-advisor")
+    with pytest.raises(LookupError):
+        service.edit(OWNER, other_task, {"status": "completed"})
+
+
+def test_past_legacy_deadline_is_overdue_without_creating_a_calendar_slot(agenda):
+    repo, service, _ = agenda
+    older = task(repo, due_at=NOW - timedelta(minutes=1))
+    task(repo, due_at=NOW + timedelta(minutes=1))
+    task(repo)
+    overdue = service.dashboard(OWNER, work_filter="stale", now=NOW)
+    assert [item["id"] for item in overdue["work_items"]["items"]] == [older]
+    assert service.dashboard(OWNER, work_filter="unscheduled", now=NOW)["work_items"]["total"] == 3
+    assert not service.calendar(OWNER, NOW.date())["items"]
+
+
+def test_transferred_conversation_discards_stale_owner_operations(agenda):
+    repo, _, client = agenda
+    customer = repo.create_customer(name="Chuyển giao", advisor_id=OWNER)
+    conv = repo.get_or_create_conversation(customer)
+    repo.save_profile_override(conv, "budget_vnd", 100, OWNER)
+    repo.transfer_customer(customer, OWNER, "new-advisor", actor_id="manager")
+    repo.add_message(conv, "sales", "Nội dung mới", advisor_id="new-advisor")
+    with pytest.raises(LookupError):
+        repo.add_message(conv, "sales", "Tin từ người phụ trách cũ", advisor_id=OWNER)
+    with pytest.raises(LookupError):
+        repo.save_profile_override(conv, "budget_vnd", 900, OWNER)
+    with pytest.raises(LookupError), repo.conversation_read(conv, OWNER):
+        pytest.fail("Old owner must not enter the read scope")
+    with repo.conversation_read(conv, "new-advisor") as conn:
+        assert [message.content for message in repo.list_messages(conv, connection=conn)] == ["Nội dung mới"]
+        profile = repo.get_conversation_metadata(conv, connection=conn)["profile_overrides"]
+        assert profile["budget_vnd"]["value"] == 100
+    assert client.get(f"/api/v1/sales-copilot/conversations/{conv}/messages").status_code == 404
+
+
+def test_conversation_rejects_system_role_and_blank_messages(agenda):
+    repo, _, client = agenda
+    customer = repo.create_customer(name="Tin nhắn hợp lệ", advisor_id=OWNER)
+    conv = repo.get_or_create_conversation(customer)
+    path = f"/api/v1/sales-copilot/conversations/{conv}/messages"
+    assert client.post(path, json={"sender_role": "system", "content": "Tin hệ thống"}).status_code == 403
+    assert client.post(path, json={"sender_role": "sales", "content": "  \n  "}).status_code == 422
+    assert repo.list_messages(conv) == []
+    result = client.post(path, json={"sender_role": "sales", "content": " Xin chào "})
+    assert result.status_code == 200 and result.json()["content"] == "Xin chào"

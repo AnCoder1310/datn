@@ -1,15 +1,19 @@
-import { useState } from "react";
+import { ArrowUpRight, Sparkles } from "lucide-react";
+import { ManagerPageHeading } from "./ManagerPageHeading";
+import { useRef, useState } from "react";
 import { managerApi } from "../../api/managerApi";
 import { useLoad } from "../../hooks/useLoad";
+import { DataTable } from "../common/DataTable";
+import { AdminDialog } from "../common/AdminDialog";
 import { SparkleIcon, CheckCircleIcon, CarIcon } from "../common/Icons";
 
 const QUICK_PROMPTS = [
-  "Khách hàng nữ trẻ 27 tuổi muốn mua VF 3 chạy phố thay xe máy điện, lo sợ sạc pin chung cư",
-  "Khách hàng nam tên An, có gia đình và 2 con nhỏ, phân vân giữa VinFast VF 6 và Mazda CX-5",
-  "Bác tài chạy taxi công nghệ phân vân đổi từ Toyota Vios sang VF 5 Plus để tiết kiệm chi phí sạc"
+  ["Khách đi phố chọn VF 3", "Khách hàng nữ trẻ 27 tuổi muốn mua VF 3 chạy phố thay xe máy điện, lo sợ sạc pin chung cư"],
+  ["Gia đình so sánh VF 6", "Khách hàng nam tên An, có gia đình và 2 con nhỏ, phân vân giữa VinFast VF 6 và Mazda CX-5"],
+  ["Bác tài cân nhắc xe điện", "Bác tài chạy taxi công nghệ phân vân đổi từ Toyota Vios sang VF 5 Plus để tiết kiệm chi phí sạc"],
 ];
 
-export function ManagerScenariosView() {
+export function ManagerScenariosView({ onScenariosChanged }) {
   const [prompt, setPrompt] = useState("");
   const [difficulty, setDifficulty] = useState("Medium");
   const [autoSave, setAutoSave] = useState(false);
@@ -17,18 +21,22 @@ export function ManagerScenariosView() {
   const [generatedScenario, setGeneratedScenario] = useState(null);
   const [feedbackMsg, setFeedbackMsg] = useState("");
   const [isEditing, setIsEditing] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const pending = useRef(false);
   const { data, status: listStatus, error: listError, reload: loadCustomScenarios } = useLoad(
     async () => {
       const list = await managerApi.getScenarios();
-      return (list || []).filter(({ scenario_id: id }) =>
-        id.includes("CUSTOM") || id.includes("GEN") || id.startsWith("VF6_"));
+      return (list || []).filter(scenario => scenario.is_custom);
     }, "custom-scenarios", "Không thể tải danh sách kịch bản.",
   );
   const customScenarios = data || [];
 
   const handleGenerate = async (e) => {
     e?.preventDefault();
-    if (!prompt.trim()) return;
+    if (!prompt.trim() || pending.current) return;
+    pending.current = true;
     setStatus("generating");
     setFeedbackMsg("");
     setIsEditing(false);
@@ -41,41 +49,56 @@ export function ManagerScenariosView() {
         setStatus("saved");
         setFeedbackMsg(`Kịch bản "${scenario.title}" đã được lưu và kích hoạt thành công vào phòng luyện tập của tư vấn viên!`);
         loadCustomScenarios();
+        onScenariosChanged();
       } else {
         setStatus("generated");
       }
     } catch (err) {
       setFeedbackMsg(err.message || "Không thể tạo kịch bản. Vui lòng thử lại.");
       setStatus("error");
+    } finally {
+      pending.current = false;
     }
   };
 
   const handleManualSave = async () => {
-    if (!generatedScenario) return;
+    if (!generatedScenario || pending.current) return;
+    pending.current = true;
     setStatus("saving");
     try {
       await managerApi.createScenario(generatedScenario);
       setStatus("saved");
       setFeedbackMsg(`Kịch bản "${generatedScenario.title}" đã được lưu và kích hoạt thành công vào phòng luyện tập!`);
       loadCustomScenarios();
+      onScenariosChanged();
     } catch (err) {
       setFeedbackMsg(err.message || "Lỗi khi lưu kịch bản.");
       setStatus("error");
+    } finally {
+      pending.current = false;
     }
   };
 
-  const handleDelete = async (scenarioId, title) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa kịch bản "${title}" khỏi hệ thống?`)) return;
+  const handleDelete = async () => {
+    if (!deleteTarget || pending.current) return;
+    pending.current = true;
+    setDeleting(true);
+    setDeleteError("");
     try {
-      await managerApi.deleteScenario(scenarioId);
-      if (generatedScenario?.scenario_id === scenarioId) {
+      await managerApi.deleteScenario(deleteTarget.scenario_id);
+      if (generatedScenario?.scenario_id === deleteTarget.scenario_id) {
         setGeneratedScenario(null);
         setStatus("idle");
       }
-      setFeedbackMsg(`Đã xóa kịch bản "${title}" thành công!`);
+      setFeedbackMsg(`Đã xóa kịch bản “${deleteTarget.title}”.`);
+      setDeleteTarget(null);
       loadCustomScenarios();
+      onScenariosChanged();
     } catch (err) {
-      alert(err.message || "Lỗi khi xóa kịch bản.");
+      setDeleteError(err.message || "Không thể xóa kịch bản.");
+    } finally {
+      pending.current = false;
+      setDeleting(false);
     }
   };
 
@@ -91,95 +114,69 @@ export function ManagerScenariosView() {
   };
 
   return (
-    <section className="md-panel" aria-labelledby="scenario-gen-title">
-      <div className="md-panel-head">
-        <div>
-          <h1 id="scenario-gen-title" className="md-panel-title" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <SparkleIcon style={{ width: 22, height: 22, color: "var(--color-text-primary)" }} />
-            AI Sinh Kịch Bản Luyện Tập (Prompt-to-Scenario)
-          </h1>
-          <p style={{ color: "var(--color-text-secondary)", fontSize: "13px", margin: "4px 0 0 0" }}>
-            Nhập yêu cầu đào tạo thực tế, hệ thống AI sẽ tự động sinh Persona, rào cản và ánh xạ chính sách VinFast.
-          </p>
-        </div>
-      </div>
+    <section className="manager-scenario-page" aria-labelledby="scenario-gen-title">
+      <ManagerPageHeading icon={Sparkles} titleId="scenario-gen-title" title="Kịch bản AI"
+        description="Tạo và quản lý kịch bản luyện tập cho đội ngũ." />
 
-      <div style={{ padding: "20px", background: "var(--color-white)", borderRadius: "8px", border: "1px solid var(--color-border)", marginTop: "16px" }}>
+      <div className="md-panel manager-scenario-composer">
         <form onSubmit={handleGenerate}>
-          <div style={{ marginBottom: "12px" }}>
-            <label style={{ display: "block", fontWeight: 600, fontSize: "13px", marginBottom: "6px" }}>
-              Mô tả tình huống đào tạo mong muốn:
-            </label>
-            <textarea
-              rows={3}
-              style={{
-                width: "100%",
-                padding: "10px 12px",
-                borderRadius: "6px",
-                border: "1px solid var(--color-border)",
-                fontSize: "14px",
-                fontFamily: "inherit",
-                resize: "vertical"
-              }}
-              placeholder="VD: Khách hàng nam tên An, đã có gia đình và 2 con nhỏ, đang phân vân giữa VinFast VF 6 và Mazda CX-5..."
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              disabled={status === "generating" || status === "saving"}
-            />
-          </div>
-
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "16px" }}>
-            <span style={{ fontSize: "12px", color: "var(--color-text-secondary)", alignSelf: "center" }}>Gợi ý nhanh:</span>
-            {QUICK_PROMPTS.map((qp, idx) => (
-              <button
-                key={idx}
-                type="button"
-                className="md-btn md-btn--outline"
-                style={{ fontSize: "12px", padding: "4px 10px", height: "auto", background: "var(--color-white)" }}
-                onClick={() => setPrompt(qp)}
-              >
-                {qp.slice(0, 42)}...
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "16px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <label style={{ fontSize: "13px", fontWeight: 500 }}>Độ khó:</label>
-              <select
-                value={difficulty}
-                onChange={(e) => setDifficulty(e.target.value)}
-                style={{ padding: "6px 12px", borderRadius: "6px", border: "1px solid var(--color-border)", fontSize: "13px" }}
-              >
-                <option value="Easy">Cơ bản (Easy)</option>
-                <option value="Medium">Tiêu chuẩn (Medium)</option>
-                <option value="Hard">Nâng cao (Hard)</option>
-              </select>
-            </div>
-
-            <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={autoSave}
-                onChange={(e) => setAutoSave(e.target.checked)}
+          <div className="manager-scenario-brief">
+            <h2 className="md-panel-title">Tạo kịch bản mới</h2>
+            <div className="manager-scenario-input">
+              <label htmlFor="scenario-prompt">Mô tả tình huống đào tạo mong muốn:</label>
+              <textarea
+                id="scenario-prompt"
+                rows={5}
+                placeholder="Ví dụ: Gia đình có hai con đang phân vân giữa VinFast VF 6 và Mazda CX-5."
+                value={prompt}
+                onChange={(event) => setPrompt(event.target.value)}
+                disabled={status === "generating" || status === "saving"}
               />
-              Tự động lưu và kích hoạt ngay sau khi tạo
+            </div>
+            <div className="manager-scenario-suggestions" aria-label="Gợi ý tình huống">
+              <span>Gợi ý nhanh</span>
+              <div>
+                {QUICK_PROMPTS.map(([label, suggestion]) => (
+                  <button key={label} type="button" title={suggestion}
+                    disabled={status === "generating" || status === "saving"}
+                    onClick={() => setPrompt(suggestion)}>
+                    {label}<ArrowUpRight size={13} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="manager-scenario-controls">
+            <h3>Tùy chọn tạo</h3>
+            <fieldset disabled={status === "generating" || status === "saving"}>
+              <legend>Độ khó</legend>
+              <div className="manager-scenario-levels">
+                {[["Easy", "Cơ bản"], ["Medium", "Tiêu chuẩn"], ["Hard", "Nâng cao"]].map(([value, label]) => (
+                  <label key={value}>
+                    <input type="radio" name="scenario-difficulty" value={value}
+                      checked={difficulty === value} onChange={() => setDifficulty(value)} />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <label className="manager-scenario-autosave">
+              <input type="checkbox" checked={autoSave} onChange={(event) => setAutoSave(event.target.checked)} />
+              <span><strong>Tự động lưu và kích hoạt</strong><small>Kịch bản xuất hiện trong phòng luyện tập sau khi tạo.</small></span>
             </label>
 
-            <button
-              type="submit"
-              className="md-btn md-btn--primary"
-              disabled={status === "generating" || status === "saving" || !prompt.trim()}
-              style={{ display: "inline-flex", alignItems: "center", gap: "8px", marginLeft: "auto" }}
-            >
+            <button type="submit" className="md-btn md-btn--primary"
+              disabled={status === "generating" || status === "saving" || !prompt.trim()}>
               <SparkleIcon style={{ width: 16, height: 16 }} />
-              {status === "generating" ? "AI đang khởi tạo kịch bản..." : status === "saving" ? "Đang lưu vào hệ thống..." : "Tạo Kịch Bản Với AI"}
+              {status === "generating" ? "AI đang tạo kịch bản…" : status === "saving" ? "Đang lưu kịch bản…" : "Tạo kịch bản với AI"}
             </button>
           </div>
         </form>
 
         {status === "error" && (
-          <div style={{ marginTop: "16px", padding: "12px", background: "var(--color-white)", color: "var(--color-text-primary)", border: "1px solid var(--color-border)", borderRadius: "6px", fontSize: "13px" }}>
+          <div className="md-state md-state--error" role="alert">
             {feedbackMsg}
           </div>
         )}
@@ -190,7 +187,7 @@ export function ManagerScenariosView() {
             <div>
               <strong>Kích hoạt thành công!</strong> {feedbackMsg}
               <div style={{ fontSize: "12px", color: "var(--color-text-secondary)", marginTop: "2px" }}>
-                👉 Tư vấn viên chỉ cần đăng nhập và mở tab <strong>"Phòng luyện tập"</strong> là sẽ thấy kịch bản có huy hiệu <strong>"✨ Kịch bản mới từ Quản lý"</strong> ngay trên danh sách.
+                Tư vấn viên có thể mở kịch bản trong <strong>Phòng luyện tập</strong>.
               </div>
             </div>
           </div>
@@ -198,9 +195,9 @@ export function ManagerScenariosView() {
       </div>
 
       {generatedScenario && (
-        <div style={{ marginTop: "24px", padding: "20px", background: "var(--color-white)", borderRadius: "8px", border: "1px solid var(--color-border)", boxShadow: "0 1px 3px rgba(0, 0, 0,0.05)" }}>
+        <div className="md-panel manager-scenario-preview">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid var(--color-border)", paddingBottom: "14px", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
-            <div style={{ flex: 1, minWidth: "260px" }}>
+            <div style={{ flex: 1, minWidth: "min(100%, 260px)" }}>
               <span style={{ display: "inline-block", padding: "2px 8px", background: "var(--color-white)", color: "var(--color-text-primary)", border: "1px solid var(--color-border)", borderRadius: "12px", fontSize: "12px", fontWeight: 600, marginBottom: "6px" }}>
                 Mã: {generatedScenario.scenario_id} • Độ khó: {generatedScenario.difficulty}
               </span>
@@ -230,8 +227,8 @@ export function ManagerScenariosView() {
                   gap: "6px",
                   fontSize: "13px",
                   padding: "8px 14px",
-                  background: isEditing ? "var(--color-white)" : "#FFFFFF",
-                  borderColor: isEditing ? "var(--color-aqua-primary)" : "#E8E8ED",
+                  background: isEditing ? "var(--color-white)" : "var(--color-surface)",
+                  borderColor: isEditing ? "var(--color-aqua-primary)" : "var(--color-border)",
                   color: isEditing ? "var(--color-text-primary)" : "inherit"
                 }}
               >
@@ -259,8 +256,8 @@ export function ManagerScenariosView() {
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px", fontSize: "13px" }}>
-            <div style={{ padding: "14px", background: "var(--color-surface-alt)", borderRadius: "6px", border: isEditing ? "1px dashed var(--color-aqua-primary)" : "1px solid #E8E8ED" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: "16px", fontSize: "13px" }}>
+            <div style={{ padding: "14px", background: "var(--color-surface-alt)", borderRadius: "6px", border: isEditing ? "1px dashed var(--color-aqua-primary)" : "1px solid var(--color-border)" }}>
               <h4 style={{ margin: "0 0 10px 0", color: "var(--color-text-primary)", display: "flex", alignItems: "center", gap: "6px" }}>
                 <CarIcon style={{ width: 16, height: 16 }} /> Thông tin khách hàng (Persona)
               </h4>
@@ -314,7 +311,7 @@ export function ManagerScenariosView() {
               )}
             </div>
 
-            <div style={{ padding: "14px", background: "var(--color-surface-alt)", borderRadius: "6px", border: isEditing ? "1px dashed var(--color-aqua-primary)" : "1px solid #E8E8ED" }}>
+            <div style={{ padding: "14px", background: "var(--color-surface-alt)", borderRadius: "6px", border: isEditing ? "1px dashed var(--color-aqua-primary)" : "1px solid var(--color-border)" }}>
               <h4 style={{ margin: "0 0 10px 0", color: "var(--color-text-primary)" }}>Bối cảnh & Lời mở đầu</h4>
               {isEditing ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -358,83 +355,33 @@ export function ManagerScenariosView() {
         </div>
       )}
 
-      {/* Danh sách các kịch bản tùy chỉnh do Quản lý đã kích hoạt */}
-      <div style={{ marginTop: "36px", paddingTop: "24px", borderTop: "1px solid var(--color-border)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-          <div>
-            <h3 style={{ fontSize: "16px", margin: 0, display: "flex", alignItems: "center", gap: "8px", color: "var(--color-text-primary)" }}>
-              <CarIcon style={{ width: 18, height: 18, color: "var(--color-text-primary)" }} />
-              Danh Sách Kịch Bản Do Quản Lý Đã Kích Hoạt ({customScenarios.length})
-            </h3>
-            <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "var(--color-text-secondary)" }}>
-              Các kịch bản này đã được đưa vào Thư viện tình huống cho tư vấn viên luyện tập. Bạn có thể xóa nếu trùng lặp.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={loadCustomScenarios}
-            className="md-btn md-btn--outline"
-            style={{ fontSize: "12px", padding: "6px 12px", background: "var(--color-white)" }}
-          >
-            Làm mới danh sách
+      <section className="md-panel manager-scenario-list manager-directory" aria-label="Kịch bản tùy chỉnh">
+        <h2 className="md-panel-title">Kịch bản tùy chỉnh</h2>
+        <DataTable id="scenarios" title="Kịch bản tùy chỉnh" rows={customScenarios} rowKey={row => row.scenario_id}
+          status={listStatus} error={listError} onRefresh={loadCustomScenarios} empty="Chưa có kịch bản tùy chỉnh."
+          searchLabel="Tìm tên, mã hoặc bối cảnh…" filters={[{
+            id: 'difficulty', label: 'Tất cả độ khó', value: row => row.difficulty,
+            options: [...new Set(customScenarios.map(row => row.difficulty))].sort().map(value => ({ value, label: value })),
+          }]}
+          columns={[
+            { id: 'name', label: 'Kịch bản', required: true, sortable: true, value: row => row.title },
+            { id: 'difficulty', label: 'Độ khó', value: row => row.difficulty },
+            { id: 'context', label: 'Bối cảnh', value: row => row.visible_context },
+            { id: 'id', label: 'Mã kịch bản', hidden: true, value: row => row.scenario_id },
+            { id: 'actions', label: 'Thao tác', required: true, render: row => <button type="button"
+              className="admin-action-danger" onClick={() => { setDeleteError(""); setDeleteTarget(row); }}>Xóa kịch bản</button> },
+          ]} />
+      </section>
+      {deleteTarget && <AdminDialog title="Xóa kịch bản" onClose={() => setDeleteTarget(null)} busy={deleting}>
+        <p>Bạn đang xóa <strong>{deleteTarget.title}</strong> khỏi danh sách luyện tập.</p>
+        {deleteError && <p role="alert" className="admin-table-error">{deleteError}</p>}
+        <div className="admin-dialog-actions">
+          <button type="button" className="md-btn md-btn--outline" disabled={deleting} onClick={() => setDeleteTarget(null)}>Hủy</button>
+          <button type="button" className="md-btn md-btn--danger" disabled={deleting} onClick={handleDelete}>
+            {deleting ? 'Đang xóa…' : 'Xác nhận xóa'}
           </button>
         </div>
-
-        {listStatus === 'loading' ? <p className="md-state" role="status">Đang tải kịch bản…</p>
-          : listError ? <p className="md-state md-state--error" role="alert">{listError}</p>
-          : customScenarios.length === 0 ? (
-          <div style={{ padding: "20px", textAlign: "center", background: "var(--color-white)", borderRadius: "6px", border: "1px dashed var(--color-border)", color: "var(--color-text-secondary)", fontSize: "13px" }}>
-            Chưa có kịch bản tùy chỉnh nào do Quản lý tạo. Hãy dùng form phía trên để khởi tạo kịch bản mới!
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            {customScenarios.map((sc) => {
-              const modelMatch = sc.title.match(/VF\s*[3-9]/i)?.[0] || "VinFast";
-              return (
-                <div
-                  key={sc.scenario_id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "12px 16px",
-                    background: "var(--color-white)",
-                    borderRadius: "6px",
-                    border: "1px solid var(--color-border)",
-                    boxShadow: "0 1px 2px rgba(0, 0, 0,0.03)",
-                    flexWrap: "wrap",
-                    gap: "10px"
-                  }}
-                >
-                  <div style={{ maxWidth: "78%" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                      <span style={{ background: "var(--color-white)", color: "var(--color-text-primary)", border: "1px solid var(--color-border)", fontSize: "11px", fontWeight: 600, padding: "2px 8px", borderRadius: "4px" }}>
-                        {modelMatch}
-                      </span>
-                      <strong style={{ fontSize: "14px", color: "var(--color-text-primary)" }}>{sc.title}</strong>
-                      <span style={{ fontSize: "11px", color: "var(--color-text-secondary)", background: "var(--color-disabled)", padding: "1px 6px", borderRadius: "3px" }}>
-                        Độ khó: {sc.difficulty}
-                      </span>
-                    </div>
-                    <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "var(--color-text-secondary)" }}>
-                      Mã: <code>{sc.scenario_id}</code> • <em>"{sc.visible_context ? sc.visible_context.slice(0, 95) : ""}{sc.visible_context?.length > 95 ? "..." : ""}"</em>
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(sc.scenario_id, sc.title)}
-                    className="md-btn md-btn--outline"
-                    style={{ color: "var(--color-text-primary)", borderColor: "var(--color-border)", fontSize: "12px", padding: "6px 12px", background: "var(--color-white)" }}
-                    title="Xóa kịch bản này khỏi phòng luyện tập"
-                  >
-                    🗑️ Xóa kịch bản
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      </AdminDialog>}
     </section>
   );
 }

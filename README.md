@@ -150,7 +150,7 @@ Lưu ý cấu hình hiện tại: Compose đặt mặc định generator là `go
 
 ### Luồng demo và câu hỏi mẫu
 
-Trong **Phòng luyện tập**, chọn **Gọi thoại → Bắt đầu cuộc gọi** để nói trực tiếp qua mic với khách AI. Bản chép lời cập nhật trong lúc gọi và dùng chung phiên luyện tập với chế độ nhắn tin. Cuộc gọi dùng OpenAI Realtime qua WebRTC. Cần đặt `OPENAI_API_KEY` trên backend. Xem [cấu hình và luồng gọi thoại](docs/voice-mode.md).
+Trong **Phòng luyện tập**, chọn **Gọi thoại → Bắt đầu cuộc gọi** để nói trực tiếp qua mic với khách AI. Bản chép lời cập nhật trong lúc gọi và dùng chung phiên luyện tập với chế độ nhắn tin. Cấu hình mặc định dùng Whisper, Qwen và VieNeu-TTS v3 Turbo trên máy chủ mà không cần API key cho cuộc gọi. Xem [cấu hình và luồng gọi thoại](docs/voice-mode.md).
 
 Bốn kịch bản hiện có trong [scenarios.json](data/scenarios/scenarios.json):
 
@@ -161,7 +161,7 @@ Bốn kịch bản hiện có trong [scenarios.json](data/scenarios/scenarios.js
 | `SCENARIO_03_VF6_APARTMENT` | Gia đình ở chung cư lo hạ tầng sạc cho VF 6 |
 | `SCENARIO_04_VF6_ECO_PLUS_UPSELL` | Chị Hà cân nhắc VF 6 Eco hay nâng lên Plus |
 
-Kịch bản 04 chấp nhận cả `close_eco` và `upsell_plus`; upsell là kết quả ưu tiên, không phải kết quả duy nhất hợp lệ. Evaluator chung đọc cấu hình từng scenario và `policy_expectations`, dùng `sales-rubric-v4` với 5 tiêu chí: khám phá nhu cầu, kiến thức sản phẩm, xử lý phản đối, chính xác chính sách, chốt / bước tiếp theo. Tiêu chí được đánh giá có điểm 1–3 và quote/message ID từ transcript; thiếu cơ hội/bằng chứng có thể là `unassessed`, không tự gán điểm. Xem [evaluator](src/agents/roleplay/evaluator.py) và [prompt rubric](src/agents/roleplay/prompts/evaluator.py).
+Kịch bản 04 chấp nhận cả `close_eco` và `upsell_plus`; upsell là kết quả ưu tiên, không phải kết quả duy nhất hợp lệ. Evaluator đọc cấu hình từng kịch bản và `policy_expectations`, dùng `sales-rubric-v6` cho năm tiêu chí khám phá nhu cầu, kiến thức sản phẩm, xử lý phản đối, chính xác chính sách và chốt bước tiếp theo. Mỗi tiêu chí có ba mục kiểm tra về cơ hội, cách thực hiện và mức độ áp dụng vào tình huống của khách. Các mục đã quan sát cần trích dẫn đúng từ hội thoại. Mức độ đối chiếu với nguồn ảnh hưởng tới điểm kiến thức sản phẩm và chính sách. Tiêu chí thiếu cơ hội hoặc bằng chứng được đánh dấu `unassessed`. Xem [evaluator](src/agents/roleplay/evaluator.py) và [prompt rubric](src/agents/roleplay/prompts/evaluator.py).
 
 Guardrail hai lớp gồm [lọc cục bộ](src/agents/roleplay/guardrails.py) trước lời gọi model và cờ `unsafe_or_abusive` của analyzer. Vi phạm dẫn tới `advisor_misconduct`, dừng hội thoại; evaluator ép điểm đã chấm về 1. Lỗi Practice có mã ổn định và thông báo tiếng Việt từ [practice_errors.py](src/api/practice_errors.py), được UI ánh xạ thành notice dialog với hành động phù hợp như thử lại hoặc đăng nhập.
 
@@ -225,6 +225,8 @@ Feature branch → PR `develop` → kiểm tra/review → PR `develop` → `main
 ## API Endpoints
 
 Base path `/api/v1` (trừ `/health`, `/ready`). Đăng nhập tạo cookie phiên; các endpoint Practice/Manager yêu cầu đăng nhập, endpoint Manager yêu cầu vai trò `manager`. Tài liệu đầy đủ (request/response schema) ở Swagger `/docs` khi chạy backend. Lỗi Practice trả `{detail, code}` tiếng Việt.
+
+[Realtime, kiểm thử và triển khai](docs/realtime-system.md).
 
 | Method | Path | Description | Request chính |
 | --- | --- | --- | --- |

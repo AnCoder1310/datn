@@ -20,6 +20,7 @@ rank-bm25==0.2.2
 # Database
 sqlalchemy==2.0.54
 psycopg[binary]==3.3.6
+redis==6.4.0
 
 # Vector Store
 chromadb==1.5.9
@@ -33,3 +34,4 @@ google-cloud-texttospeech>=2.20.0,<3
 
 # Customer PII mapping encryption
 cryptography==50.0.2
+pillow==12.3.0

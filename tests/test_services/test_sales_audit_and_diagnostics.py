@@ -232,3 +232,68 @@ async def test_deal_diagnostic_won_deal():
 
     assert diag.deal_status == "WON"
     assert diag.severity == RootCauseSeverity.LOW
+
+
+@pytest.mark.asyncio
+async def test_audit_pagination_and_local_midnight_use_the_same_filters(tmp_path, monkeypatch):
+    import src.integrations.audit_repository as audit_module
+
+    class FixedDatetime(datetime):
+        current = datetime(2026, 11, 25, 16, 59, tzinfo=UTC)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current.astimezone(tz)
+
+    monkeypatch.setattr(audit_module, "datetime", FixedDatetime)
+    repo = SQLSalesAuditRepository(f"sqlite:///{tmp_path / 'audit.db'}")
+    service = SalesAuditService(repo)
+    await service.log_review_approval("manager", "outside", "")
+    FixedDatetime.current = datetime(2026, 11, 25, 17, 0, tzinfo=UTC)
+    await service.log_review_approval("other", "different-actor", "")
+    await service.log_review_approval("manager", "first", "")
+    FixedDatetime.current = datetime(2026, 11, 26, 16, 59, tzinfo=UTC)
+    await service.log_review_approval("manager", "second", "")
+    await service.log_scenario_deleted("manager", "different-action")
+    filters = {"date_from": "2026-11-26", "date_to": "2026-11-26",
+               "actor_id": "manager", "action": "REVIEW_APPROVED", "page_size": 1}
+    first = await repo.list_logs(**filters)
+    second = await repo.list_logs(page=2, **filters)
+    empty = await repo.list_logs(page=3, **filters)
+    assert first.total_pages == 2 and empty.total_items == 2
+    assert [row.target_id for row in first.items + second.items] == ["second", "first"]
+    assert empty.items == []
+
+
+def test_custom_scenario_write_failure_preserves_file_and_memory(tmp_path, monkeypatch):
+    from src.agents.roleplay import scenario_loader
+    from src.agents.roleplay.scenario_loader import ScenarioDatasetError, ScenarioNotFoundError
+
+    path = tmp_path / "custom.json"
+    repo = ScenarioRepository(custom_dataset_path=path)
+    core = repo.get("SCENARIO_01_VF5_TAXI")
+    saved = core.model_copy(update={"scenario_id": "SCENARIO_CUSTOM_SAVED"})
+    new = core.model_copy(update={"scenario_id": "SCENARIO_CUSTOM_NEW"})
+    repo.register(saved, persist=True)
+    old_payload = path.read_bytes()
+
+    with monkeypatch.context() as patches:
+        def fail_replace(source, destination):
+            raise OSError("disk unavailable")
+
+        patches.setattr(scenario_loader.os, "replace", fail_replace)
+        with pytest.raises(OSError, match="disk unavailable"):
+            repo.register(new, persist=True)
+        with pytest.raises(OSError, match="disk unavailable"):
+            repo.delete_custom(saved.scenario_id)
+    assert path.read_bytes() == old_payload
+    assert repo.get(saved.scenario_id).scenario_id == saved.scenario_id
+    with pytest.raises(ScenarioNotFoundError):
+        repo.get(new.scenario_id)
+    with pytest.raises(ValueError, match="ghi đè"):
+        repo.register(core, persist=True)
+
+    path.write_text("{invalid", encoding="utf-8")
+    with pytest.raises(ScenarioDatasetError):
+        repo.register(new, persist=True)
+    assert path.read_text(encoding="utf-8") == "{invalid"

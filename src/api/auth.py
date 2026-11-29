@@ -2,8 +2,9 @@
 
 from datetime import timedelta
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, HTTPException, Path, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.config import Settings
 from src.models.auth import (
@@ -43,11 +44,13 @@ class CurrentUserDependency:
         return user
 
 
-def build_auth_service(settings: Settings) -> AuthService:
+def build_auth_service(settings: Settings, live_events=None) -> AuthService:
     from src.integrations.auth_repository import SQLAuthRepository
 
+    repo = SQLAuthRepository(settings.database_url)
+    repo.live_events = live_events
     return AuthService(
-        SQLAuthRepository(settings.database_url),
+        repo,
         session_ttl=timedelta(hours=settings.auth_session_ttl_hours),
     )
 
@@ -68,7 +71,7 @@ def create_auth_router(service: AuthService, settings: Settings) -> APIRouter:
         response.set_cookie(
             key=settings.auth_cookie_name,
             value=token,
-            max_age=int(service.session_ttl.total_seconds()),
+            max_age=int(service.session_ttl.total_seconds()) if payload.remember_me else None,
             httponly=True,
             secure=settings.auth_cookie_secure,
             samesite="lax",
@@ -96,6 +99,7 @@ def create_auth_router(service: AuthService, settings: Settings) -> APIRouter:
         return await current_user.authenticate(request, allow_password_change=True)
 
     class UpdateProfileRequest(BaseModel):
+        model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
         display_name: str = Field(min_length=1, max_length=200)
 
     @router.patch("/profile", response_model=AuthenticatedUser)
@@ -138,14 +142,41 @@ def create_auth_router(service: AuthService, settings: Settings) -> APIRouter:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Manager access required.")
         if not 12 <= len(payload.password) <= 1024:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Invalid password length.")
+        showroom_ids = list(dict.fromkeys(payload.showroom_ids))
+        provision = None
+        if showroom_ids:
+            from src.services.public_lead_routing import LeadAssignment
+
+            repo = getattr(request.app.state, "sales_copilot_repository", None)
+            if repo is None:
+                raise HTTPException(status_code=422, detail="Chưa cấu hình kho showroom.")
+            routing = await run_in_threadpool(LeadAssignment, repo)
+
+            def provision(advisor_id, connection):
+                routing.join_showrooms(advisor_id, showroom_ids, connection=connection)
         try:
-            return await service.create_advisor(
+            advisor = await service.create_advisor(
                 username=payload.username,
                 display_name=payload.display_name,
                 password=payload.password,
+                provision=provision,
             )
         except AccountAlreadyExistsError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already exists.") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return advisor
+
+    @router.patch("/advisors/{advisor_id}", response_model=AuthenticatedUser)
+    async def rename_advisor(payload: UpdateProfileRequest, request: Request,
+                             advisor_id: str = Path(min_length=1, max_length=120)) -> AuthenticatedUser:
+        actor = await current_user(request)
+        if actor.role is not UserRole.MANAGER:
+            raise HTTPException(status_code=403, detail="Chỉ quản lý được sửa tên tư vấn viên.")
+        advisor = await service.rename_advisor(advisor_id, payload.display_name)
+        if advisor is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy tư vấn viên đang hoạt động.")
+        return advisor
 
     @router.post("/customers", response_model=AuthenticatedUser, status_code=status.HTTP_201_CREATED)
     async def create_customer(payload: CreateCustomerRequest) -> AuthenticatedUser:

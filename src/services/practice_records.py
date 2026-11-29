@@ -6,11 +6,13 @@ This module deliberately does not accept user IDs from browser request bodies.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy.engine import Connection
 
 from src.agents.roleplay.state import EvaluationStatus
 from src.models.evaluation import (
@@ -20,6 +22,7 @@ from src.models.evaluation import (
     ReviewStatus,
     SessionEvaluationResult,
 )
+from src.services.targeted_training import TrainingFocus
 
 
 class AttemptNotFoundError(LookupError):
@@ -86,6 +89,7 @@ class AttemptSummary(BaseModel):
     review_status: ReviewStatus = ReviewStatus.AI_DRAFT
     ai_score: float | None = None
     approved_score: float | None = None
+    target_criterion: CriterionType | None = None
 
 
 class SkillSummary(BaseModel):
@@ -112,6 +116,7 @@ class ApprovedScore(BaseModel):
 
 class AdvisorPerformance(BaseModel):
     advisor_id: str
+    username: str | None = None
     display_name: str
     completed_sessions: int
     approved_sessions: int
@@ -299,12 +304,30 @@ class AdvisorProgress(BaseModel):
     scenarios: dict[str, ScenarioProgress]
 
 
+AssignmentAudit = Callable[[Connection, str], Awaitable[None]]
+ReviewAudit = Callable[[Connection], Awaitable[None]]
+
+
+class AttemptPage(BaseModel):
+    items: list[AttemptSummary]
+    total_items: int
+    page: int
+    page_size: int
+
+
 class PracticeRecordsRepository(Protocol):
+    async def targeted_focus(self, session_id: str) -> TrainingFocus | None: ...
+
+    async def register_targeted(
+        self, session_id: str, scenario_id: str, advisor_id: str, focus: TrainingFocus
+    ) -> TrainingFocus: ...
+
     async def register(
         self, session_id: str, scenario_id: str, advisor_id: str, assignment_id: str | None = None
     ) -> None: ...
 
-    async def create_assignment(self, manager_id: str, payload: CreateAssignmentInput) -> AssignmentRecord: ...
+    async def create_assignment(self, manager_id: str, payload: CreateAssignmentInput, *,
+                                audit: AssignmentAudit | None = None) -> AssignmentRecord: ...
 
     async def assignments(self, advisor_id: str | None = None) -> list[AssignmentRecord]: ...
 
@@ -332,6 +355,14 @@ class PracticeRecordsRepository(Protocol):
         self, advisor_id: str | None = None, scenario_id: str | None = None, limit: int = 50, offset: int = 0
     ) -> list[AttemptSummary]: ...
 
+    async def manager_history_page(
+        self, *, advisor_id: str | None, scenario_id: str | None, status: str | None,
+        search: str, advisor_matches: list[str], scenario_matches: list[str], page: int, page_size: int,
+        descending: bool,
+    ) -> AttemptPage: ...
+
+    async def has_scenario_references(self, scenario_id: str) -> bool: ...
+
     async def team_overview(self) -> TeamOverview: ...
 
     async def scored_attempts(self, advisor_id: str | None = None) -> list[ScoredAttempt]: ...
@@ -343,7 +374,7 @@ class PracticeRecordsRepository(Protocol):
     async def set_todo_done(self, manager_id: str, todo_id: str, done: bool) -> ManagerTodo: ...
 
     async def approve(
-        self, session_id: str, manager_id: str, decision: ManagerReviewDecision
+        self, session_id: str, manager_id: str, decision: ManagerReviewDecision, *, audit: ReviewAudit | None = None,
     ) -> ManagerReviewRecord: ...
 
 
@@ -360,6 +391,7 @@ def approved_evaluation(draft: SessionEvaluationResult, decision: ManagerReviewD
         if not override.reason.strip():
             raise ReviewValidationError(f"Cần nhập lý do khi đổi điểm tiêu chí {criterion.value}.")
         item.score = override.score
+        item.score_basis = None
         item.manager_reason = override.reason.strip()
     if decision.recommended_next_practice is not None:
         updated.recommended_next_practice = decision.recommended_next_practice

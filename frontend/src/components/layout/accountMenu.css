@@ -9,9 +9,9 @@
   gap: 10px;
   min-height: 40px;
   padding: 4px 10px 4px 4px;
-  border: 1px solid #E2E8F0;
+  border: 1px solid var(--color-border);
   border-radius: 999px;
-  background: #FFFFFF;
+  background: var(--color-surface);
   color: var(--color-text-primary);
   font-family: inherit;
   text-align: left;
@@ -59,7 +59,7 @@
   background: var(--color-white);
   border: 1px solid var(--color-border);
   border-radius: 12px;
-  box-shadow: 0 10px 30px rgba(29, 29, 31, 0.08);
+  box-shadow: 0 10px 30px rgb(var(--color-shadow-rgb) / 0.08);
   color: var(--color-text-primary);
   font-family: inherit;
 }
@@ -77,9 +77,9 @@
   border-radius: 10px;
   display: grid;
   place-items: center;
-  background: #F1F5F9;
-  border: 1px solid #CBD5E1;
-  color: #0F172A;
+  background: var(--color-gray-50);
+  border: 1px solid var(--color-primary-border);
+  color: var(--color-primary);
   font-size: 15px;
   font-weight: 700;
 }
@@ -125,10 +125,10 @@
 
 .account-menu-logout {
   min-height: 38px;
-  border: 1px solid #E2E8F0;
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-  background: #FFFFFF;
-  color: #475569;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -145,9 +145,9 @@
 }
 
 .account-menu-logout:hover {
-  background: #FEE2E2;
-  border-color: #EF4444;
-  color: #991B1B;
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger);
+  color: var(--color-danger);
 }
 
 .account-menu-logout:focus-visible {
@@ -157,10 +157,10 @@
 
 .account-menu-switch {
   min-height: 38px;
-  border: 1px solid #CBD5E1;
+  border: 1px solid var(--color-primary-border);
   border-radius: 8px;
-  background: #F1F5F9;
-  color: #0F172A;
+  background: var(--color-gray-50);
+  color: var(--color-text-primary);
   font-family: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -169,14 +169,14 @@
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 1px 3px rgb(var(--color-shadow-rgb) / 0.05);
   transition: all 0.18s ease;
 }
 .account-menu-switch:hover {
-  background: #E2E8F0;
-  border-color: #94A3B8;
-  color: #000000;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  background: var(--color-selection);
+  border-color: var(--color-gray-500);
+  color: var(--color-text-strong);
+  box-shadow: 0 2px 6px rgb(var(--color-shadow-rgb) / 0.08);
 }
 
 .account-menu-switch:focus-visible {
@@ -202,20 +202,20 @@
   gap: 8px;
   min-height: 38px;
   border-radius: 8px;
-  background: #0F172A;
-  color: #FFFFFF;
-  border: 1px solid #0F172A;
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  border: 1px solid var(--color-primary);
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.15);
+  box-shadow: 0 2px 6px rgb(var(--color-shadow-rgb) / 0.15);
   transition: all 0.18s ease;
   width: 100%;
 }
 
 .account-menu-profile-btn:hover {
-  background: #1E293B;
+  background: var(--color-primary-hover);
   transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 4px 10px rgb(var(--color-shadow-rgb) / 0.22);
 }

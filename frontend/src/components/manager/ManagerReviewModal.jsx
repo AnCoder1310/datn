@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { managerApi } from '../../api/managerApi';
+import { evidenceMessage } from '../../utils/trainingEvidence';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { CRITERION_LABEL, fmtDayMonth, fmtScore } from '../../utils/scoreFormat';
 import './reviewPanel.css';
@@ -150,6 +151,15 @@ function ReviewContent({ detail, advisorName, scenarioTitle, position, hasNext, 
   const [comment, setComment] = useState('');
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
+  const [panel, setPanel] = useState('scores');
+  const [selected, setSelected] = useState(null);
+  const selectionRef = useRef(null);
+  const saving = useRef(false);
+  useEffect(() => {
+    if (!selected || panel !== 'transcript') return;
+    selectionRef.current?.focus({ preventScroll: true });
+    selectionRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [selected, panel]);
 
   const isChanged = (criterion) => canReview && aiByCriterion[criterion]?.status === 'assessed' && scores[criterion] !== aiByCriterion[criterion].score;
   const changedKeys = Object.keys(scores).filter(isChanged);
@@ -165,16 +175,14 @@ function ReviewContent({ detail, advisorName, scenarioTitle, position, hasNext, 
     changedCount = (shown?.evaluations || []).filter((item) => item.status === 'assessed' && aiByCriterion[item.criterion]?.score !== item.score).length;
   }
 
-  const jumpToMessage = (messageId) => {
-    const node = document.getElementById(`rp-msg-${messageId}`);
-    if (!node) return;
-    node.scrollIntoView({ block: 'center' });
-    node.focus({ preventScroll: true });
+  const jumpToMessage = (evidence, criterion) => {
+    setSelected({ ...evidence, criterion });
+    setPanel('transcript');
   };
 
   const submit = async (event) => {
     event.preventDefault();
-    if (!canReview || status === 'saving') return;
+    if (!canReview || saving.current) return;
     const missing = changedKeys.filter((key) => !(reasons[key] || '').trim());
     if (missing.length) {
       setError(`Nhập lý do sửa điểm cho: ${missing.map((key) => CRITERION_LABEL[key] || key).join(', ')}.`);
@@ -184,11 +192,13 @@ function ReviewContent({ detail, advisorName, scenarioTitle, position, hasNext, 
     const overrides = Object.fromEntries(changedKeys.map((key) => [key, { score: scores[key], reason: reasons[key].trim() }]));
     const decision = { score_overrides: overrides };
     if (comment.trim()) decision.general_comment = comment.trim();
+    saving.current = true;
     setStatus('saving');
     setError('');
     try {
       await onApprove(decision);
     } catch (approvalError) {
+      saving.current = false;
       setStatus('idle');
       setError(approvalError.message || 'Không thể lưu đánh giá. Vui lòng thử lại.');
     }
@@ -212,7 +222,7 @@ function ReviewContent({ detail, advisorName, scenarioTitle, position, hasNext, 
           role="status"
           aria-label={`Điểm tổng sau duyệt ${fmtScore(finalOverall)} trên 3, AI chấm ${aiLabel}, đã đổi ${changedCount} điểm`}
         >
-          <div className="rp-total-label">Điểm tổng sau duyệt</div>
+          <div className="rp-total-label">{canReview ? 'Điểm dự kiến sau duyệt' : approvedReview ? 'Điểm đã duyệt' : 'Điểm AI'}</div>
           <div className="rp-total-value">
             {changedCount > 0 && aiOverall != null && <s>{fmtScore(aiOverall)}</s>}
             <strong>{fmtScore(finalOverall)}</strong>
@@ -225,17 +235,27 @@ function ReviewContent({ detail, advisorName, scenarioTitle, position, hasNext, 
         <button type="button" className="rp-close" aria-label="Đóng" onClick={onClose}><X size={18} aria-hidden="true" /></button>
       </header>
 
-      <form className="rp-body" onSubmit={submit} noValidate>
+      <div className="rp-panel-tabs" role="group" aria-label="Nội dung bài luyện tập">
+        <button type="button" aria-pressed={panel === 'transcript'} onClick={() => setPanel('transcript')}>Hội thoại</button>
+        <button type="button" aria-pressed={panel === 'scores'} onClick={() => setPanel('scores')}>Đánh giá</button>
+      </div>
+      <form key={approvedReview ? 'approved' : 'draft'} className={`rp-body rp-panel-${panel}`} onSubmit={submit} noValidate>
         <section className="rp-transcript" aria-labelledby="rp-transcript-h">
-          <h3 id="rp-transcript-h">Hội thoại</h3>
+          <h3 id="rp-transcript-h">Hội thoại{selected?.criterion && <> · {selected.criterion}</>}</h3>
           {messages.length === 0 ? <p className="rp-empty">Phiên này chưa có hội thoại.</p> : (
             <ol>
-              {messages.map((message, index) => (
-                <li key={message.message_id} className={`rp-msg rp-msg--${message.role === 'advisor' ? 'advisor' : 'customer'}`}>
-                  <span className="rp-msg-who">{message.role === 'advisor' ? 'Tư vấn viên' : 'Khách hàng'}, tin {index + 1}</span>
-                  <div id={`rp-msg-${message.message_id}`} tabIndex={-1} className="rp-bubble">{message.content}</div>
-                </li>
-              ))}
+              {messages.map((message, index) => {
+                const quote = selected?.message_id === message.message_id ? selected.quote : null;
+                const match = quote ? message.content.indexOf(quote) : -1;
+                return <li key={message.message_id} className={`rp-msg rp-msg--${message.role === 'advisor' ? 'advisor' : 'customer'}`}>
+                  <span className="rp-msg-who">{message.role === 'advisor' ? 'Tư vấn viên' : 'Khách hàng'}, tin {index + 1}
+                    {message.timestamp && <> · <time dateTime={message.timestamp}>{new Date(message.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</time></>}
+                  </span>
+                  <div ref={match >= 0 ? selectionRef : null} tabIndex={match >= 0 ? -1 : undefined} className="rp-bubble">
+                    {match >= 0 ? <>{message.content.slice(0, match)}<mark>{quote}</mark>{message.content.slice(match + quote.length)}</> : message.content}
+                  </div>
+                </li>;
+              })}
             </ol>
           )}
         </section>
@@ -244,6 +264,11 @@ function ReviewContent({ detail, advisorName, scenarioTitle, position, hasNext, 
           <div className="rp-scroll">
             <h3>Điểm và bằng chứng</h3>
             {!shown && <p className="rp-error" role="alert">Bài này chưa có bản chấm AI hợp lệ để quản lý duyệt.</p>}
+            {shown && <article className="rp-card">
+              <h4>Tóm tắt đánh giá · Rubric {shown.rubric_version}</h4>
+              {shown.summary_strengths?.length > 0 && <><strong>Điểm mạnh</strong><ul>{shown.summary_strengths.map((item, i) => <li key={i}>{item}</li>)}</ul></>}
+              {shown.summary_weaknesses?.length > 0 && <><strong>Điểm cần cải thiện</strong><ul>{shown.summary_weaknesses.map((item, i) => <li key={i}>{item}</li>)}</ul></>}
+            </article>}
             {(shown?.evaluations || []).map((evaluation) => {
               const ai = aiByCriterion[evaluation.criterion];
               const assessed = evaluation.status === 'assessed';
@@ -278,13 +303,16 @@ function ReviewContent({ detail, advisorName, scenarioTitle, position, hasNext, 
                       </>
                     ) : <span className="rp-muted">Chưa chấm</span>}
                   </div>
-                  {evaluation.evidence.map((item) => (
-                    <button type="button" key={`${item.message_id}-${item.quote}`} className="rp-quote" onClick={() => jumpToMessage(item.message_id)}>
-                      “{item.quote}”
-                      {turnOf[item.message_id] && <span>Tin {turnOf[item.message_id]} trong hội thoại</span>}
-                    </button>
-                  ))}
+                  {evaluation.evidence.map((item) => {
+                    const key = `${item.message_id}-${item.quote}`;
+                    return evidenceMessage(messages, item)
+                      ? <button type="button" key={key} className="rp-quote" onClick={() => jumpToMessage(item, label)}>
+                          “{item.quote}” <span>Tin {turnOf[item.message_id]} trong hội thoại</span>
+                        </button>
+                      : <p className="rp-reason" key={key}>“{item.quote}” · Chưa đối chiếu được với hội thoại</p>;
+                  })}
                   <p className="rp-reason">{evaluation.reason}</p>
+                  {evaluation.improvement_suggestion && <p className="rp-reason"><strong>Gợi ý</strong> · {evaluation.improvement_suggestion}</p>}
                   {!canReview && evaluation.manager_reason && (
                     <p className="rp-manager-reason"><strong>Lý do sửa điểm {ai?.score} → {evaluation.score}:</strong> {evaluation.manager_reason}</p>
                   )}
@@ -318,7 +346,11 @@ function ReviewContent({ detail, advisorName, scenarioTitle, position, hasNext, 
                       {shown.factual_findings.map((finding) => (
                         <li key={`${finding.message_id}-${finding.claim}`}>
                           <p className="rp-reason">
-                            {turnOf[finding.message_id] ? `Tin ${turnOf[finding.message_id]}: ` : ''}“{finding.claim}”
+                            {evidenceMessage(messages, { message_id: finding.message_id, quote: finding.claim })
+                              ? <button type="button" className="rp-quote" onClick={() => jumpToMessage({ message_id: finding.message_id, quote: finding.claim }, 'Kiểm tra thông tin')}>
+                                  Tin {turnOf[finding.message_id]} · “{finding.claim}”
+                                </button>
+                              : <>“{finding.claim}”</>}
                           </p>
                           <p className="rp-finding-meta">
                             {FINDING_STATUS[finding.status] || finding.status}

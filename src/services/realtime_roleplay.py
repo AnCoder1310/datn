@@ -33,6 +33,16 @@ class RealtimeError(ValueError):
         self.code = code
 
 
+def _billing_message(error):
+    if not isinstance(error, dict):
+        return None
+    if error.get("code") == "credit_balance_exhausted":
+        return "Tài khoản OpenAI API đã hết số dư gọi thoại. Hãy kiểm tra Billing trên OpenAI Platform."
+    if error.get("code") == "insufficient_quota" or error.get("type") == "insufficient_quota":
+        return "OpenAI Realtime đã chạm hạn mức chi tiêu. Hãy kiểm tra Billing trên OpenAI Platform."
+    return None
+
+
 def session_config(settings: Settings, model: str, scenario, history) -> dict:
     persona = {
         "bối cảnh": scenario.visible_context,
@@ -224,9 +234,13 @@ class RealtimeRoleplayService:
                         raise RealtimeError("voice_failed", "OpenAI chưa trả về mã cuộc gọi hợp lệ.")
                     return call_id, response.text, model
                 try:
-                    code = response.json().get("error", {}).get("code")
+                    error = response.json().get("error")
                 except (AttributeError, ValueError):
-                    code = None
+                    error = None
+                billing_message = _billing_message(error)
+                if billing_message:
+                    raise RealtimeError("voice_billing_unavailable", billing_message)
+                code = error.get("code") if isinstance(error, dict) else None
                 if index + 1 < len(models) and code in _MODEL_UNAVAILABLE:
                     continue
                 if response.status_code in (401, 403):
@@ -460,9 +474,10 @@ class RealtimeRoleplayService:
             elif not call.playback and not call.active_input and call.status != "interrupted":
                 call.status = "listening"
         elif kind == "error":
-            code = event.get("error", {}).get("code")
+            error = event.get("error")
+            code = error.get("code") if isinstance(error, dict) else None
             if code not in {"response_cancel_not_active", "input_audio_buffer_commit_empty"}:
-                call.error = "Cuộc gọi gặp lỗi. Hãy kết nối lại để tiếp tục."
+                call.error = _billing_message(error) or "Cuộc gọi gặp lỗi. Hãy kết nối lại để tiếp tục."
                 if call.response_requested:
                     call.response_requested = False
                     call.status = "listening"

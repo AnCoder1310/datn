@@ -299,6 +299,38 @@ async def test_models_fallback_only_when_primary_is_unavailable(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "status", "code", "message"),
+    [
+        ({"code": "credit_balance_exhausted", "type": "insufficient_quota"}, 503,
+         "voice_billing_unavailable", "hết số dư"),
+        ({"type": "insufficient_quota"}, 503, "voice_billing_unavailable", "hạn mức chi tiêu"),
+        ({"code": "rate_limit_exceeded"}, 429, "rate_limited", "Vui lòng thử lại sau"),
+    ],
+)
+async def test_call_start_distinguishes_billing_from_rate_limit(room, monkeypatch, error, status, code, message):
+    client, url, voice, checkpoint, _, _, _ = room
+    attempts = []
+
+    def provider(request):
+        attempts.append(request.url.path)
+        return httpx.Response(429, json={"error": {**error, "message": "provider-only details"}})
+
+    provider_client = httpx.AsyncClient(transport=httpx.MockTransport(provider))
+    monkeypatch.delattr(voice, "_create")
+    monkeypatch.setattr(realtime_roleplay.httpx, "AsyncClient", lambda **kwargs: provider_client)
+    response = await client.post(url + "/realtime", headers=ADVISOR_A, json={"sdp": _OFFER})
+
+    assert response.status_code == status
+    assert response.json()["code"] == code
+    assert message in response.text
+    assert "provider-only details" not in response.text
+    assert attempts == ["/v1/realtime/calls"]
+    assert not voice.calls
+    assert (await checkpoint.load(url.rsplit("/", 1)[-1]))["realtime_call_id"] is None
+
+
+@pytest.mark.asyncio
 async def test_reconnect_recovers_orphaned_checkpoint_without_grading_lost_audio(room):
     client, url, voice, checkpoint, evaluator, _, _ = room
     session_id = url.rsplit("/", 1)[-1]

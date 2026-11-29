@@ -566,3 +566,118 @@ async def test_current_policy_context_uses_resolver_and_session_date(scenario, c
         }
     ]
     assert result.factual_findings[0].status == "supported"
+
+
+def detailed_evaluation_output():
+    from src.agents.roleplay.rubric_checks import RUBRIC_CHECKS
+
+    output = evaluation_output()
+    customer = {"message_id": "customer-2", "quote": "Khoảng 180 km mỗi ngày."}
+    for criterion in output["evaluations"]:
+        observed = criterion["criterion"] == "need_discovery"
+        advisor = criterion["evidence"]
+        criterion["checks"] = [
+            {
+                "check_id": key,
+                "verdict": ("met", "met", "missed")[index] if observed else "not_applicable",
+                "evidence": (advisor if index != 2 else [customer]) if observed else [],
+                "reason": "Có lượt xác nhận quãng đường." if observed else "Chưa có cơ hội.",
+            }
+            for index, (key, _, _) in enumerate(RUBRIC_CHECKS[CriterionType(criterion["criterion"])])
+        ]
+    return output
+
+
+@pytest.mark.asyncio
+async def test_detailed_rubric_corrects_a_high_score_without_adapted_behavior(scenario, completed_state):
+    output = detailed_evaluation_output()
+    output["evaluations"][0]["score"] = 3
+    output["evaluations"][0]["evidence"].append({"message_id": "customer-2", "quote": "Khoảng 180 km mỗi ngày."})
+    model = CapturingEvaluationModel(output)
+
+    result = await RoleplayEvaluator(model, detailed_checks=True).evaluate(scenario, completed_state, approved_evidence())
+    assert result.evaluations[0].score == 2
+    assert result.evaluations[0].evidence[0].message_id == "advisor-1"
+    assert len(model.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_verified_contradiction_cannot_stay_unassessed_in_detailed_rubric(scenario, completed_state):
+    output = detailed_evaluation_output()
+    output["factual_findings"][0].update(
+        status="contradicted",
+        reason="Nguồn xác nhận chính sách chỉ áp dụng cho giao dịch khác.",
+    )
+    output["factual_findings"][0]["source_references"][0]["quote"] = "chỉ áp dụng cho giao dịch khác"
+    source = approved_evidence()[0].model_copy(update={"content": "Chính sách A chỉ áp dụng cho giao dịch khác."})
+    result = await RoleplayEvaluator(CapturingEvaluationModel(output), detailed_checks=True).evaluate(
+        scenario, completed_state, [source]
+    )
+    policy = next(item for item in result.evaluations if item.criterion == CriterionType.POLICY_ACCURACY)
+    assert policy.score == 1
+    assert policy.checks[1].verdict == "missed"
+    assert policy.checks[1].evidence[0].message_id == "advisor-2"
+    assert "mâu thuẫn" in result.summary_weaknesses[0]
+    assert result.overall_score == 1.5
+    assert result.evaluations[0].checks[0].label == "Cơ hội tìm hiểu nhu cầu"
+
+
+@pytest.mark.asyncio
+async def test_unverifiable_claim_does_not_create_a_wrong_policy_score(scenario, completed_state):
+    output = detailed_evaluation_output()
+    output["factual_findings"][0].update(status="unverifiable", source_references=[], source_ids=[])
+    result = await RoleplayEvaluator(CapturingEvaluationModel(output), detailed_checks=True).evaluate(
+        scenario, completed_state, []
+    )
+    policy = next(item for item in result.evaluations if item.criterion == CriterionType.POLICY_ACCURACY)
+    assert policy.score is None
+    assert result.overall_score == 2
+
+
+@pytest.mark.asyncio
+async def test_discovery_cannot_use_a_customer_fact_disclosed_after_the_advice(scenario, completed_state):
+    output = detailed_evaluation_output()
+    discovery = output["evaluations"][0]
+    discovery["score"] = 3
+    later_customer = {"message_id": "customer-2", "quote": "Khoảng 180 km mỗi ngày."}
+    discovery["checks"][2].update(verdict="met", evidence=[*discovery["evidence"], later_customer])
+
+    result = await RoleplayEvaluator(CapturingEvaluationModel(output), detailed_checks=True).evaluate(
+        scenario, completed_state, approved_evidence()
+    )
+    graded = result.evaluations[0]
+    assert graded.score == 2
+    assert graded.checks[2].verdict == "unclear"
+    assert "Mức 2/3" in graded.score_basis
+    assert graded.improvement_suggestion.startswith("Xác nhận một chi tiết khách vừa chia sẻ")
+
+
+@pytest.mark.parametrize(("reply", "expected"), [
+    ("Dạ, được em.", 2),
+    ("Để anh xem rồi tính, chiều thứ Bảy chưa chắc nhé.", 2),
+    ("Anh đồng ý lái thử sáng thứ Bảy.", 3),
+    ("Anh không đồng ý đặt lịch lái thử.", 2),
+])
+@pytest.mark.asyncio
+async def test_closing_requires_specific_customer_agreement(scenario, completed_state, reply, expected):
+    proposal = "Anh có muốn lái thử xe sáng thứ Bảy không ạ?"
+    completed_state.messages.extend([
+        RoleplayMessage(message_id="proposal", role="advisor", content=proposal),
+        RoleplayMessage(message_id="reply", role="customer", content=reply),
+    ])
+    output = detailed_evaluation_output()
+    closing = next(item for item in output["evaluations"] if item["criterion"] == "closing_next_step")
+    proposed = {"message_id": "proposal", "quote": proposal}
+    confirmation = {"message_id": "reply", "quote": reply}
+    closing.update(status="assessed", score=3, evidence=[proposed, confirmation])
+    for check in closing["checks"][:2]:
+        check.update(verdict="met", evidence=[proposed])
+    closing["checks"][2].update(verdict="met", evidence=[proposed, confirmation])
+
+    result = await RoleplayEvaluator(CapturingEvaluationModel(output), detailed_checks=True).evaluate(
+        scenario, completed_state, approved_evidence()
+    )
+    graded = result.evaluations[-1]
+    assert graded.score == expected
+    assert f"Mức {expected}/3" in graded.score_basis
+    assert graded.checks[2].verdict == ("met" if expected == 3 else "unclear")

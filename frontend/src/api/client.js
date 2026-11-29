@@ -42,11 +42,11 @@ export async function request(endpoint, options = {}) {
       try {
         const payload = JSON.parse(body);
         detail = payload?.detail || payload?.message || response.statusText;
-        code = payload?.code || null;
+        code = payload?.code || detail?.code || null;
       } catch {
         // Some proxies return plain-text errors.
       }
-      const message = typeof detail === 'string' ? detail : 'Dữ liệu gửi lên chưa hợp lệ.';
+      const message = typeof detail === 'string' ? detail : detail?.message || 'Dữ liệu gửi lên chưa hợp lệ.';
       throw new ApiError(message || `Yêu cầu thất bại (${response.status}).`, response.status, detail, code);
     }
 

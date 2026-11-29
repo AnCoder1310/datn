@@ -25,6 +25,7 @@ from .state import (
 )
 from .state_reducer import OFF_TOPIC_REASON, apply_turn_analysis
 from .turn_analyzer import TurnAnalysis, TurnAnalyzer
+from .voice_emotion import VoiceEmotion, react_to_advisor, react_to_customer
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +70,8 @@ def build_roleplay_turn_graph(
     analyzer: TurnAnalyzer,
     customer_agent: CustomerAgent,
     checkpoint: CheckpointContract,
+    *,
+    voice_emotion: bool = False,
 ):
     """Build one advisor-turn graph with persistence before provider generation."""
 
@@ -102,6 +105,10 @@ def build_roleplay_turn_graph(
         updated.pending_next_step_attempted = (
             state["analysis"].next_step_attempted if updated.termination_status is TerminationStatus.ACTIVE else False
         )
+        if voice_emotion:
+            prior = state["roleplay_state"]
+            emotion = prior.voice_emotion or VoiceEmotion.from_persona(prior.persona)
+            updated.voice_emotion = react_to_advisor(emotion, prior, updated, state["analysis"])
         if updated.termination_status is TerminationStatus.ADVISOR_MISCONDUCT:
             category = state.get("misconduct_category", "semantic_abuse")
             updated.misconduct_reason = category
@@ -132,7 +139,7 @@ def build_roleplay_turn_graph(
 
     async def persist_advisor_turn(state: RoleplayRuntimeState) -> RoleplayRuntimeState:
         await _save_state(checkpoint, state["roleplay_state"])
-        return {}
+        return {"roleplay_state": state["roleplay_state"]}
 
     async def route_after_advisor_turn(state: RoleplayRuntimeState) -> str:
         if state["roleplay_state"].termination_status is not TerminationStatus.ACTIVE:
@@ -148,6 +155,7 @@ def build_roleplay_turn_graph(
             prior,
             mode="response",
             consider_next_step=prior.pending_next_step_attempted,
+            emotion=prior.voice_emotion if voice_emotion else None,
         )
         message = turn.message
         updated = prior.model_copy(deep=True)
@@ -202,6 +210,12 @@ def build_roleplay_turn_graph(
             updated.termination_status = TerminationStatus.DROPPED_OUT
             updated.termination_reason = "Customer deferred unresolved concerns after two prompts each."
             updated.conversation_stage = ConversationStage.FINISHED
+        if voice_emotion and updated.voice_emotion:
+            updated.voice_emotion = react_to_customer(
+                updated.voice_emotion, turn.emotion_proposal,
+                accepted=bool(updated.closing_outcome and turn.accepted_next_step),
+                unresolved=bool(updated.active_objections),
+            )
         return {
             "roleplay_state": updated,
             "customer_reply": message.content,
@@ -209,7 +223,7 @@ def build_roleplay_turn_graph(
 
     async def persist_customer_turn(state: RoleplayRuntimeState) -> RoleplayRuntimeState:
         await _save_state(checkpoint, state["roleplay_state"])
-        return {}
+        return {"roleplay_state": state["roleplay_state"]}
 
     graph = StateGraph(RoleplayRuntimeState)
     graph.add_node("route_pending_turn", route_pending_turn)
@@ -229,7 +243,16 @@ def build_roleplay_turn_graph(
 
 
 async def _save_state(checkpoint: CheckpointContract, state: RoleplayState) -> None:
-    await checkpoint.save(state.session_id, state.model_dump(mode="json"))
+    payload = state.model_dump(mode="json")
+    save_if_current = getattr(checkpoint, "save_if_current", None)
+    if save_if_current is None:
+        await checkpoint.save(state.session_id, payload)
+        return
+    revision = state.checkpoint_revision
+    payload["checkpoint_revision"] = revision + 1
+    if not await save_if_current(state.session_id, payload, revision):
+        raise RoleplaySessionConflictError("practice session changed; reload before retrying", code="session_busy")
+    state.checkpoint_revision = revision + 1
 
 
 class RoleplayGraph:
@@ -251,6 +274,10 @@ class RoleplayGraph:
             customer_agent,
             checkpoint,
         )
+        self._local_voice_graph = None
+
+    def configure_local_voice(self, analyzer: TurnAnalyzer, customer_agent: CustomerAgent) -> None:
+        self._local_voice_graph = build_roleplay_turn_graph(analyzer, customer_agent, self._checkpoint, voice_emotion=True)
 
     async def start(self, session_id: str, scenario_id: str, max_turns: int | None = None) -> dict:
         if not session_id.strip():
@@ -261,20 +288,23 @@ class RoleplayGraph:
             raise RoleplayScenarioNotFoundError(str(exc)) from exc
 
         existing = await self._checkpoint.load(session_id)
-        if existing is not None:
-            state = self._validate_checkpoint(existing, session_id)
-            if state.scenario_id != scenario_id:
-                raise RoleplaySessionConflictError(
-                    "session_id already belongs to a different scenario", code="validation_error"
-                )
-            if max_turns is not None and state.max_turns != max_turns:
-                raise RoleplaySessionConflictError(
-                    "session_id already has a different turn limit", code="validation_error"
-                )
-            return state.advisor_visible_context()
+        if existing is None:
+            state = RoleplayState.from_scenario(session_id, scenario, max_turns=max_turns)
+            initialize = getattr(self._checkpoint, "initialize", None)
+            if initialize is None:
+                await _save_state(self._checkpoint, state)
+                return state.advisor_visible_context()
+            existing = await initialize(session_id, state.model_dump(mode="json"))
 
-        state = RoleplayState.from_scenario(session_id, scenario, max_turns=max_turns)
-        await _save_state(self._checkpoint, state)
+        state = self._validate_checkpoint(existing, session_id)
+        if state.scenario_id != scenario_id:
+            raise RoleplaySessionConflictError(
+                "session_id already belongs to a different scenario", code="validation_error"
+            )
+        if max_turns is not None and state.max_turns != max_turns:
+            raise RoleplaySessionConflictError(
+                "session_id already has a different turn limit", code="validation_error"
+            )
         return state.advisor_visible_context()
 
     async def continue_session(
@@ -294,15 +324,29 @@ class RoleplayGraph:
             raise RoleplaySessionConflictError(
                 "customer reply is pending; retry it before sending another message", code="session_busy"
             )
-        return await self._run_turn(state, advisor_message)
+        return (await self._run_turn(state, advisor_message)).advisor_visible_context()
 
     async def retry_customer_reply(self, session_id: str) -> dict:
         state = await self.get_session_state(session_id)
+        if state.realtime_call_id:
+            raise RoleplaySessionConflictError("realtime call is active", code="session_busy")
         if not state.pending_customer_reply:
             raise RoleplaySessionConflictError("no customer reply is pending", code="validation_error")
-        return await self._run_turn(state, state.messages[-1].content)
+        return (await self._run_turn(state, state.messages[-1].content)).advisor_visible_context()
 
-    async def _run_turn(self, state: RoleplayState, advisor_message: str) -> dict:
+    async def local_voice_turn(self, session_id: str, call_id: str, transcript: str) -> RoleplayState:
+        state = await self.get_session_state(session_id)
+        if state.realtime_call_id != call_id:
+            raise RoleplaySessionConflictError("local call is no longer active", code="session_busy")
+        if state.termination_status is not TerminationStatus.ACTIVE:
+            raise RoleplaySessionConflictError("training session is finished", code="session_finished")
+        if state.pending_customer_reply:
+            raise RoleplaySessionConflictError("customer reply is pending", code="session_busy")
+        if self._local_voice_graph is None:
+            raise RoleplayGraphError("local voice turn graph is unavailable")
+        return await self._run_turn(state, transcript, turn_graph=self._local_voice_graph)
+
+    async def _run_turn(self, state: RoleplayState, advisor_message: str, *, turn_graph=None) -> RoleplayState:
         try:
             scenario = self._repository.get(state.scenario_id)
         except ScenarioNotFoundError as exc:
@@ -310,7 +354,8 @@ class RoleplayGraph:
                 f"session references an unavailable scenario: {state.scenario_id}"
             ) from exc
 
-        result = await self._turn_graph.ainvoke(
+        graph = self._turn_graph if turn_graph is None else turn_graph
+        result = await graph.ainvoke(
             {
                 "scenario": scenario,
                 "roleplay_state": state,
@@ -320,7 +365,7 @@ class RoleplayGraph:
         updated = result.get("roleplay_state")
         if not isinstance(updated, RoleplayState):
             raise RoleplayGraphError("turn graph returned invalid role-play state")
-        return updated.advisor_visible_context()
+        return updated
 
     async def get_session_state(self, session_id: str) -> RoleplayState:
         checkpoint_data = await self._checkpoint.load(session_id)

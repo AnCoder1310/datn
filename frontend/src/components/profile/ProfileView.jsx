@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { Edit3, KeyRound, Save } from 'lucide-react';
 import { practiceApi } from '../../api/practiceApi';
 import { salesCopilotApi } from '../../api/salesCopilotApi';
+import { useLoad } from '../../hooks/useLoad';
+import { useLiveEvent } from '../../realtime/useLiveEvent';
 import { DetailDialog } from '../copilot/customerWorkspace/WorkspacePrimitives';
 import { CRITERIA, fmtDelta, fmtScore, initialsOf } from '../../utils/scoreFormat';
 import './profile.css';
 
-const blankDetails = { role: '', phone: '', email: '', showroom: '', motto: '' };
+const blankDetails = { role: '', phone: '', email: '', motto: '' };
 const emptyPassword = { currentPw: '', newPw: '', confirmPw: '' };
 const historyLabels = {
   ai_draft: 'Bản nháp AI',
@@ -15,7 +17,7 @@ const historyLabels = {
 };
 const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 
-export function ProfileView({ currentUser, onUpdateProfile, onOpenRoleplay, onChangePassword }) {
+export function ProfileView({ currentUser, onUpdateProfile, onOpenRoleplay, onChangePassword, busyPresence, onToggleBusy }) {
   const storageKey = `vinfast_profile_custom:${currentUser.user_id}`;
   const [details, setDetails] = useState(() => {
     try {
@@ -34,6 +36,10 @@ export function ProfileView({ currentUser, onUpdateProfile, onOpenRoleplay, onCh
   const [summary, setSummary] = useState(null);
   const [reload, setReload] = useState(0);
   const name = currentUser.display_name || currentUser.username;
+  const showrooms = useLoad(salesCopilotApi.getMyShowrooms, currentUser.user_id, 'Chưa tải được showroom được phân công.');
+  useLiveEvent(({ event_type, payload }) => {
+    if (event_type === 'live.ready' || (event_type === 'crm.changed' && payload.state === 'showrooms')) showrooms.reload();
+  });
 
   useEffect(() => {
     let active = true;
@@ -58,8 +64,8 @@ export function ProfileView({ currentUser, onUpdateProfile, onOpenRoleplay, onCh
     setProfileError('');
     try {
       await onUpdateProfile({ name: editForm.name.trim() });
-      const { role, phone, email, showroom, motto } = editForm;
-      const updated = { role, phone, email, showroom, motto };
+      const { role, phone, email, motto } = editForm;
+      const updated = { role, phone, email, motto };
       try {
         localStorage.setItem(storageKey, JSON.stringify(updated));
         setDetails(updated);
@@ -127,7 +133,9 @@ export function ProfileView({ currentUser, onUpdateProfile, onOpenRoleplay, onCh
       <section className="vf-panel" aria-labelledby="profile-contact">
         <h2 id="profile-contact">Thông tin cá nhân</h2>
         <dl className="vf-account-details">
-          <div><dt>Đại lý / Showroom</dt><dd>{details.showroom || 'Chưa cập nhật'}</dd></div>
+          <div><dt>Showroom được phân công</dt><dd>{showrooms.error ? <>{showrooms.error} <button className="vf-btn-cancel" type="button" onClick={showrooms.reload}>Thử lại</button></>
+            : showrooms.data?.length ? showrooms.data.map(room => `${room.name}${room.status === 'inactive' ? ' (tạm dừng)' : ''}`).join(' · ')
+              : showrooms.isRefreshing ? 'Đang tải…' : 'Chưa được quản lý phân công'}</dd></div>
           <div><dt>Email công vụ</dt><dd>{details.email || 'Chưa cập nhật'}</dd></div>
           <div><dt>Điện thoại</dt><dd>{details.phone || 'Chưa cập nhật'}</dd></div>
           {details.motto && <div><dt>Châm ngôn tư vấn</dt><dd>{details.motto}</dd></div>}
@@ -170,6 +178,9 @@ export function ProfileView({ currentUser, onUpdateProfile, onOpenRoleplay, onCh
         <div className="vf-panel-head">
           <h2 id="profile-history">Luyện tập gần đây</h2>
           <button type="button" className="vf-btn-panel-action" onClick={onOpenRoleplay}>Mở phòng luyện tập</button>
+          <button type="button" className="vf-btn-panel-action" aria-pressed={busyPresence} onClick={onToggleBusy}>
+            {busyPresence ? 'Chuyển sang sẵn sàng' : 'Đặt trạng thái đang bận'}
+          </button>
         </div>
         {history.length > 0 ? <div className="vf-history-table-wrap">
           <table className="vf-history-table">
@@ -234,17 +245,6 @@ export function ProfileView({ currentUser, onUpdateProfile, onOpenRoleplay, onCh
 
                   />
                 </div>
-              </div>
-
-              <div className="vf-form-group">
-                <label htmlFor="pf-showroom">Đại lý / Showroom làm việc</label>
-                <input
-                  id="pf-showroom"
-                  type="text"
-                  value={editForm.showroom}
-                  onChange={(e) => setEditForm({ ...editForm, showroom: e.target.value })}
-
-                />
               </div>
 
               <div className="vf-form-group">

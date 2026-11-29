@@ -216,3 +216,36 @@ def test_deterministic_fallback_first_turn_customer_opening_reply():
     assert output.accepted_next_step is False
     assert "bài toán chi phí cũng rất hợp lý" not in output.reply
     assert "Vios" in output.reply or "VF 5" in output.reply
+
+
+@pytest.mark.asyncio
+async def test_judge_batches_collect_each_criterion_without_crossing_contexts(monkeypatch):
+    import asyncio
+
+    from src.agents.roleplay.evaluator import EvaluationBatch
+    from src.agents.roleplay.rubric_checks import rubric_context
+
+    selected = []
+    all_batches_started = asyncio.Event()
+    checks = rubric_context()
+    adapter = SharedLLMEvaluationModel()
+
+    async def invoke(schema, *, system_prompt, context, **kwargs):
+        assert schema is EvaluationBatch
+        assert "subset" in system_prompt
+        keys = list(context["rubric_checks"])
+        selected.append(keys)
+        if len(selected) == 3:
+            all_batches_started.set()
+        await asyncio.wait_for(all_batches_started.wait(), timeout=2)
+        return EvaluationBatch.model_validate({
+            "evaluations": [
+                {"criterion": key, "status": "unassessed", "reason": "Chưa có cơ hội."}
+                for key in keys
+            ]
+        })
+
+    monkeypatch.setattr(adapter._invoker, "invoke", invoke)
+    draft = await adapter._evaluate_batches("Rubric", {"rubric_checks": checks})
+    assert [len(group) for group in selected] == [2, 2, 1]
+    assert [item.criterion.value for item in draft.evaluations] == list(checks)

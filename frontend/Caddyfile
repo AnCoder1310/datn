@@ -2,6 +2,10 @@
     root * /srv
     encode zstd gzip
 
+    handle /api/v1/live/ws {
+        reverse_proxy {$BACKEND_UPSTREAM}
+    }
+
     handle /api/* {
         reverse_proxy {$BACKEND_UPSTREAM} {
             transport http {

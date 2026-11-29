@@ -9,6 +9,44 @@ async function mutate(endpoint, options) {
 }
 
 export const salesCopilotApi = {
+  getMyShowrooms() { return request('/sales-copilot/advisor/me/showrooms'); },
+  getManagerLeadAttention({ page = 1, pageSize = 25, search = '', sort, filters = {} } = {}) {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    if (search) params.set('q', search);
+    if (filters.advisor_id) params.set('advisor_id', filters.advisor_id);
+    if (sort?.id) { params.set('sort', sort.id); params.set('order', sort.order); }
+    return request(`/sales-copilot/manager/lead-attention?${params}`);
+  },
+  getAdvisorQualification() { return request('/sales-copilot/manager/advisor-qualification'); },
+  transferCustomer(customerId, advisorId, expectedAdvisorId, reason) {
+    return request(`/sales-copilot/customers/${customerId}/transfer`, {
+      method: 'POST',
+      body: JSON.stringify({ advisor_id: advisorId, expected_advisor_id: expectedAdvisorId, reason }),
+    });
+  },
+  getCustomerAppointments() { return request('/sales-copilot/customer/me/appointments'); },
+  getCustomerPortal() { return request('/sales-copilot/customer/me/portal'); },
+  saveCustomerContact(values) { return mutate('/sales-copilot/customer/me/contact', { method: 'PATCH', body: JSON.stringify(values) }); },
+  saveCustomerAvatar(file) { return request('/sales-copilot/customer/me/avatar', file
+    ? { method: 'PUT', body: file, headers: { 'Content-Type': file.type } }
+    : { method: 'DELETE' }); },
+  saveCustomerFavorite(model, saved) { return mutate(`/sales-copilot/customer/me/favorites/${encodeURIComponent(model)}`, { method: saved ? 'PUT' : 'DELETE' }); },
+  getCustomerSlots(params) { return request(`/sales-copilot/customer/me/slots?${new URLSearchParams(params)}`); },
+  reserveAppointmentSlot(values) {
+    return request('/sales-copilot/customer/me/appointment-holds', { method: 'POST', body: JSON.stringify(values) });
+  },
+  releaseAppointmentHold(id) {
+    return request(`/sales-copilot/customer/me/appointment-holds/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  getCustomerShowrooms(kind, taskId) {
+    const params = new URLSearchParams({ kind });
+    if (taskId) params.set('task_id', taskId);
+    return request(`/sales-copilot/customer/me/showrooms?${params}`);
+  },
+  getShowroomAdvisors(id, kind) { return request(`/sales-copilot/customer/me/showrooms/${encodeURIComponent(id)}/advisors?${new URLSearchParams({ kind })}`); },
+  bookCustomerAppointment(values) { return mutate('/sales-copilot/customer/me/bookings', { method: 'POST', body: JSON.stringify(values) }); },
+  rescheduleCustomerAppointment(id, values) { return mutate(`/sales-copilot/customer/me/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(values) }); },
+  cancelCustomerAppointment(id) { return mutate(`/sales-copilot/customer/me/bookings/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
   getIntelligence(id) { return request(`/sales-copilot/customers/${id}/intelligence`); },
   getAnalyzedSource(id, analysis, message) { return request(`/sales-copilot/customers/${id}/analyses/${analysis}/messages/${message}`); },
   historyChat(id, query) { return request(`/sales-copilot/customers/${id}/history-chat`, { method: 'POST', body: JSON.stringify({ query }), timeout: 0 }); },
@@ -18,6 +56,7 @@ export const salesCopilotApi = {
   getCalendar(week) { return request(`/sales-copilot/calendar?week_start=${week}`); },
   createPersonalTask(task) { return mutate('/sales-copilot/tasks', { method: 'POST', body: JSON.stringify(task) }); },
   getTaskOverlaps(params) { return request(`/sales-copilot/tasks/overlaps?${new URLSearchParams(params)}`); },
+  checkAppointmentSlot(params) { return request(`/sales-copilot/appointments/check?${new URLSearchParams(params)}`); },
   async getConversations() {
     return request('/sales-copilot/conversations');
   },
@@ -125,6 +164,13 @@ export const salesCopilotApi = {
       }
       throw error;
     }
+  },
+
+  addCustomerNote(conversationId, content) {
+    return mutate(`/sales-copilot/conversations/${conversationId}/notes`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    });
   },
 
   async updateLeadStage(conversationId, stage, reason = '') {

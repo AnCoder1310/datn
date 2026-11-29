@@ -10,17 +10,20 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
+from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from src.agents.roleplay.contracts import ScenarioContract, policy_prompt_context
-from src.agents.roleplay.customer_agent import CustomerAgent, CustomerModelOutput
-from src.agents.roleplay.evaluator import EvaluationDraft, FactualFindingsDraft, RoleplayEvaluator
+from src.agents.roleplay.customer_agent import CustomerAgent, CustomerModelOutput, VoiceCustomerModelOutput
+from src.agents.roleplay.evaluator import EvaluationBatch, EvaluationDraft, FactualFindingsDraft, RoleplayEvaluator
 from src.agents.roleplay.graph import RoleplayGraph
 from src.agents.roleplay.prompts import (
     TURN_ANALYZER_PROMPT_VERSION,
@@ -28,7 +31,7 @@ from src.agents.roleplay.prompts import (
 )
 from src.agents.roleplay.scenario_loader import ScenarioRepository
 from src.agents.roleplay.state import RoleplayState
-from src.agents.roleplay.turn_analyzer import TurnAnalysis, TurnAnalyzer
+from src.agents.roleplay.turn_analyzer import TurnAnalysis, TurnAnalyzer, VoiceTurnAnalysis
 from src.config import Settings, get_settings
 from src.knowledge.retrieval_service import RetrievalService, get_retrieval_service
 from src.knowledge.validity import today_in_vietnam
@@ -51,7 +54,7 @@ class StructuredModelInvocationError(ValueError):
 
 def _deterministic_fallback(schema: type, context: dict[str, Any]) -> Any:
     schema_name = getattr(schema, "__name__", "")
-    if schema_name == "TurnAnalysis":
+    if schema_name in {"TurnAnalysis", "VoiceTurnAnalysis"}:
         from src.agents.roleplay.turn_analyzer import TurnAnalysis
         advisor_msg = str(context.get("advisor_message", "")).strip().lower()
         scenario = context.get("scenario", {})
@@ -121,7 +124,7 @@ def _deterministic_fallback(schema: type, context: dict[str, Any]) -> Any:
             advisor_requested_finish=False,
         )
 
-    if schema_name == "CustomerModelOutput":
+    if schema_name in {"CustomerModelOutput", "VoiceCustomerModelOutput"}:
         from src.agents.roleplay.customer_agent import CustomerModelOutput
 
         scenario_id = context.get("scenario_id", "")
@@ -265,227 +268,6 @@ def _deterministic_fallback(schema: type, context: dict[str, Any]) -> Any:
             accepted_outcome_id=None,
         )
 
-    if schema_name == "EvaluationDraft":
-        from src.agents.roleplay.evaluator import (
-            CriterionEvaluation,
-            CriterionStatus,
-            CriterionType,
-            EvaluationDraft,
-            TranscriptEvidence,
-        )
-        from src.agents.roleplay.state import RoleplayMessage
-
-        transcript = context.get("transcript", [])
-        messages = [RoleplayMessage.model_validate(m) for m in transcript]
-
-        adv_msgs = [m for m in messages if m.role == "advisor"]
-        cust_msgs = [m for m in messages if m.role == "customer"]
-        all_adv_text = " ".join(m.content for m in adv_msgs).lower()
-
-        first_adv = adv_msgs[0] if adv_msgs else None
-        first_cust = cust_msgs[0] if cust_msgs else None
-
-        def find_adv_evidence(keywords):
-            for m in adv_msgs:
-                m_low = m.content.lower()
-                for kw in keywords:
-                    if kw in m_low:
-                        idx = m_low.index(kw)
-                        start = max(0, idx - 10)
-                        end = min(len(m.content), start + 40)
-                        quote = m.content[start:end].strip()
-                        if quote in m.content:
-                            return TranscriptEvidence(message_id=m.message_id, quote=quote)
-            if first_adv:
-                return TranscriptEvidence(message_id=first_adv.message_id, quote=first_adv.content[:35].strip())
-            return None
-
-        def find_cust_evidence(keywords):
-            for m in cust_msgs:
-                m_low = m.content.lower()
-                for kw in keywords:
-                    if kw in m_low:
-                        idx = m_low.index(kw)
-                        start = max(0, idx - 10)
-                        end = min(len(m.content), start + 40)
-                        quote = m.content[start:end].strip()
-                        if quote in m.content:
-                            return TranscriptEvidence(message_id=m.message_id, quote=quote)
-            if first_cust:
-                return TranscriptEvidence(message_id=first_cust.message_id, quote=first_cust.content[:35].strip())
-            return None
-
-        # 1. NEED DISCOVERY
-        need_kws = ["km", "cây số", "quãng đường", "chạy", "mỗi ngày", "ngân sách", "tài chính", "tiền", "chi phí", "xăng", "mục đích", "nhu cầu"]
-        has_need = any(kw in all_adv_text for kw in need_kws)
-        score_need = 3 if has_need and cust_msgs else (2 if has_need else 1)
-        ev_need_adv = find_adv_evidence(need_kws)
-        ev_need_cust = find_cust_evidence(need_kws)
-        evidence_need = [e for e in [ev_need_adv, ev_need_cust if score_need == 3 else None] if e]
-        reason_need = (
-            "Tư vấn viên chủ động đặt câu hỏi mở sâu sát, khai thác tốt nhu cầu đi lại thực tế và bài toán chi phí của khách hàng."
-            if score_need == 3 else
-            "Tư vấn viên đã bước đầu tìm hiểu nhu cầu cơ bản nhưng cần đặt thêm câu hỏi về ngân sách và cự ly di chuyển cụ thể."
-            if score_need == 2 else
-            "Chưa chủ động đặt câu hỏi mở tìm hiểu nhu cầu khách hàng; cần lắng nghe trước khi giới thiệu xe."
-        )
-        sugg_need = "Tiếp tục duy trì việc đặt câu hỏi mở để nắm bắt ngân sách và thói quen sử dụng xe trước khi báo giá."
-
-        # 2. PRODUCT KNOWLEDGE
-        prod_kws = ["vf 3", "vf 5", "vf 6", "vf 7", "vf 8", "vf 9", "pin", "sạc", "quãng đường", "km", "động cơ", "adas", "vận hành", "êm", "tiết kiệm"]
-        has_prod = any(kw in all_adv_text for kw in prod_kws)
-        score_prod = 3 if has_prod and any(w in all_adv_text for w in ["pin", "sạc", "tiết kiệm", "km", "quãng đường"]) else (2 if has_prod else 1)
-        ev_prod_adv = find_adv_evidence(prod_kws)
-        ev_prod_cust = find_cust_evidence(prod_kws)
-        evidence_prod = [e for e in [ev_prod_adv, ev_prod_cust if score_prod == 3 else None] if e]
-        reason_prod = (
-            "Am hiểu sản phẩm VinFast, nêu bật được lợi thế về chi phí vận hành kinh tế và tính năng vận hành của xe điện."
-            if score_prod == 3 else
-            "Đã giới thiệu được dòng xe phù hợp nhưng nên phân tích sâu hơn các thông số kỹ thuật cốt lõi."
-            if score_prod == 2 else
-            "Cần làm rõ thêm các tính năng nổi bật và quãng đường di chuyển của xe để tăng sức thuyết phục."
-        )
-        sugg_prod = "Nêu thêm thông số sạc nhanh DC 10-70% và so sánh trực tiếp chi phí bảo dưỡng rẻ hơn xe xăng cùng phân khúc."
-
-        # 3. OBJECTION HANDLING
-        obj_kws = ["sạc", "trạm sạc", "v-green", "chờ", "thời gian", "pin", "thuê pin", "mua pin", "lo", "yên tâm"]
-        has_obj = any(kw in all_adv_text for kw in obj_kws)
-        score_obj = 3 if has_obj and cust_msgs else (2 if has_obj else 1)
-        ev_obj_adv = find_adv_evidence(obj_kws)
-        ev_obj_cust = find_cust_evidence(obj_kws)
-        evidence_obj = [e for e in [ev_obj_adv, ev_obj_cust if score_obj == 3 else None] if e]
-        reason_obj = (
-            "Xử lý khéo léo băn khoăn về trạm sạc và thời gian nạp pin bằng mạng lưới V-GREEN rộng khắp toàn quốc."
-            if score_obj == 3 else
-            "Đã ghi nhận thắc mắc của khách hàng nhưng câu trả lời cần đưa thêm số liệu trạm sạc thực tế."
-            if score_obj == 2 else
-            "Cần chủ động đồng cảm và làm rõ giải pháp sạc pin tiện lợi khi khách còn đắn đo."
-        )
-        sugg_obj = "Có thể hướng dẫn khách hàng mở ứng dụng VinFast kiểm tra mật độ trạm sạc ngay gần nhà và cung đường quen thuộc."
-
-        # 4. POLICY ACCURACY
-        pol_kws = ["chính sách", "bảo hành", "ưu đãi", "lãi suất", "trả góp", "vay", "ngân sách", "lăn bánh", "v-green", "miễn phí"]
-        has_pol = any(kw in all_adv_text for kw in pol_kws)
-        score_pol = 3 if has_pol and cust_msgs else (2 if has_pol else 1)
-        ev_pol_adv = find_adv_evidence(pol_kws)
-        ev_pol_cust = find_cust_evidence(pol_kws)
-        evidence_pol = [e for e in [ev_pol_adv, ev_pol_cust if score_pol == 3 else None] if e]
-        reason_pol = (
-            "Tư vấn chính xác các gói chính sách ưu đãi, thời hạn bảo hành 7-10 năm và phương án tài chính có lợi cho khách."
-            if score_pol == 3 else
-            "Đã đề cập đến chính sách và giá bán nhưng cần nêu rõ hơn quyền lợi bảo hành và cứu hộ 24/7."
-            if score_pol == 2 else
-            "Nên tận dụng các đòn bẩy chính sách hỗ trợ lãi suất và bảo hành vượt trội để tạo niềm tin cho khách hàng."
-        )
-        sugg_pol = "Nhấn mạnh chính sách bảo hành chính hãng lên tới 7-10 năm cùng cam kết cứu hộ pin 24/7 toàn quốc."
-
-        # 5. CLOSING NEXT STEP
-        close_kws = ["lái thử", "hẹn", "showroom", "xem xe", "trải nghiệm", "cuối tuần", "mai", "thứ", "báo giá", "cọc"]
-        has_close = any(kw in all_adv_text for kw in close_kws)
-        score_close = 3 if has_close and cust_msgs else (2 if has_close else 1)
-        ev_close_adv = find_adv_evidence(close_kws)
-        ev_close_cust = find_cust_evidence(close_kws)
-        evidence_close = [e for e in [ev_close_adv, ev_close_cust if score_close == 3 else None] if e]
-        reason_close = (
-            "Chốt bước tiếp theo rất dứt khoát và tự nhiên, thành công thúc đẩy khách hàng đồng ý trải nghiệm lái thử xe."
-            if score_close == 3 else
-            "Đã có ý thức gợi ý bước tiếp theo nhưng cần đề xuất mốc thời gian cụ thể hơn để khách dễ dàng sắp xếp."
-            if score_close == 2 else
-            "Chưa đưa ra lời mời hành động cụ thể ở cuối phiên; cần chủ động đề xuất lái thử hoặc gửi bảng tính lăn bánh."
-        )
-        sugg_close = "Luôn chốt cuộc trao đổi bằng lời hẹn thời gian cụ thể (sáng thứ Bảy hoặc chiều Chủ nhật) để tăng tỷ lệ chốt hẹn."
-
-        evaluations = [
-            CriterionEvaluation(
-                criterion=CriterionType.NEED_DISCOVERY,
-                status=CriterionStatus.ASSESSED if first_adv else CriterionStatus.UNASSESSED,
-                score=score_need if first_adv else None,
-                evidence=evidence_need if first_adv else [],
-                reason=reason_need,
-                improvement_suggestion=sugg_need,
-            ),
-            CriterionEvaluation(
-                criterion=CriterionType.PRODUCT_KNOWLEDGE,
-                status=CriterionStatus.ASSESSED if first_adv else CriterionStatus.UNASSESSED,
-                score=score_prod if first_adv else None,
-                evidence=evidence_prod if first_adv else [],
-                reason=reason_prod,
-                improvement_suggestion=sugg_prod,
-            ),
-            CriterionEvaluation(
-                criterion=CriterionType.OBJECTION_HANDLING,
-                status=CriterionStatus.ASSESSED if first_adv else CriterionStatus.UNASSESSED,
-                score=score_obj if first_adv else None,
-                evidence=evidence_obj if first_adv else [],
-                reason=reason_obj,
-                improvement_suggestion=sugg_obj,
-            ),
-            CriterionEvaluation(
-                criterion=CriterionType.POLICY_ACCURACY,
-                status=CriterionStatus.ASSESSED if first_adv else CriterionStatus.UNASSESSED,
-                score=score_pol if first_adv else None,
-                evidence=evidence_pol if first_adv else [],
-                reason=reason_pol,
-                improvement_suggestion=sugg_pol,
-            ),
-            CriterionEvaluation(
-                criterion=CriterionType.CLOSING_NEXT_STEP,
-                status=CriterionStatus.ASSESSED if first_adv else CriterionStatus.UNASSESSED,
-                score=score_close if first_adv else None,
-                evidence=evidence_close if first_adv else [],
-                reason=reason_close,
-                improvement_suggestion=sugg_close,
-            ),
-        ]
-
-        strengths = []
-        if score_need >= 3:
-            strengths.append("Khai thác nhu cầu khéo léo, nắm bắt đúng tâm lý lo âu của khách hàng.")
-        elif score_close >= 3:
-            strengths.append("Chủ động chốt lịch hẹn lái thử dứt khoát, chuyên nghiệp và đúng thời điểm.")
-        elif score_prod >= 3:
-            strengths.append("Am hiểu sản phẩm VinFast, truyền tải tốt ưu thế vận hành tiết kiệm của xe điện.")
-        else:
-            strengths.append("Tác phong tư vấn nhiệt tình, lịch sự và giải đáp tích cực các câu hỏi của khách hàng.")
-
-        weaknesses = []
-        if score_obj <= 2:
-            weaknesses.append("Cần chuẩn bị kỹ hơn các số liệu thực tế về hạ tầng sạc V-GREEN để khách an tâm tuyệt đối.")
-        if score_pol <= 2:
-            weaknesses.append("Nên chủ động đưa thêm thông tin về ưu đãi trả góp và chính sách bảo hành dài hạn 7-10 năm.")
-        if not weaknesses:
-            weaknesses.append("Duy trì sự tự tin và tiếp tục rút ngắn thời gian phản hồi ở các tình huống chuyên sâu.")
-
-        return EvaluationDraft(
-            evaluations=evaluations,
-            factual_findings=[],
-            summary_strengths=strengths[:1],
-            summary_weaknesses=weaknesses[:2],
-            recommended_next_practice=None,
-        )
-
-    if schema_name == "FactualFindingsDraft":
-        from src.agents.roleplay.evaluator import FactualFindingsDraft
-        from src.models.evaluation import FactualClaimStatus, FactualFinding
-        claims = context.get("factual_claims", [])
-        findings = []
-        for c in claims:
-            mid = c.get("message_id") if isinstance(c, dict) else getattr(c, "message_id", "")
-            txt = c.get("text") if isinstance(c, dict) else getattr(c, "text", "")
-            if mid and txt:
-                findings.append(
-                    FactualFinding(
-                        message_id=mid,
-                        claim=txt,
-                        status=FactualClaimStatus.VERIFIED,
-                        reason="Thông tin tư vấn chính xác theo danh mục sản phẩm VinFast.",
-                        source_ids=[],
-                        source_references=[],
-                        severity="info",
-                    )
-                )
-        return FactualFindingsDraft(factual_findings=findings)
-
     return None
 
 
@@ -494,8 +276,9 @@ def _roleplay_llm_factory() -> BaseChatModel:
 
 
 class _StructuredInvoker:
-    def __init__(self, model_factory: LLMFactory = _roleplay_llm_factory) -> None:
+    def __init__(self, model_factory: LLMFactory = _roleplay_llm_factory, *, timeout: float = 4.0) -> None:
         self._model_factory = _roleplay_llm_factory if model_factory is get_llm else model_factory
+        self._timeout = timeout
 
     async def invoke(
         self,
@@ -503,11 +286,16 @@ class _StructuredInvoker:
         *,
         system_prompt: str,
         context: dict[str, Any],
+        prefer_json: bool = False,
     ) -> StructuredOutput:
         model = None
         try:
             model = self._model_factory()
-            structured_model = model.with_structured_output(schema)
+            if prefer_json and isinstance(model, ChatOpenAI):
+                structured_model = model.with_structured_output(schema, method="json_mode")
+                system_prompt += "\nUse this JSON schema: " + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+            else:
+                structured_model = model.with_structured_output(schema)
             raw_output = await asyncio.wait_for(
                 structured_model.ainvoke(
                     [
@@ -515,7 +303,7 @@ class _StructuredInvoker:
                         HumanMessage(content=_serialize_context(context)),
                     ]
                 ),
-                timeout=4.0,
+                timeout=getattr(model, "structured_timeout", self._timeout),
             )
             return schema.model_validate(raw_output)
         except Exception as exc:
@@ -536,8 +324,9 @@ class _StructuredInvoker:
 class SharedLLMCustomerModel:
     """Adapt the shared LLM factory to ``CustomerTurnModel``."""
 
-    def __init__(self, model_factory: LLMFactory = get_llm) -> None:
+    def __init__(self, model_factory: LLMFactory = get_llm, *, fallback_on_correction: bool = False) -> None:
         self._invoker = _StructuredInvoker(model_factory)
+        self._fallback_on_correction = fallback_on_correction
 
     async def generate(
         self,
@@ -545,8 +334,10 @@ class SharedLLMCustomerModel:
         system_prompt: str,
         context: dict[str, Any],
     ) -> CustomerModelOutput:
+        if self._fallback_on_correction and "\n# Correction\n" in system_prompt:
+            return _deterministic_fallback(CustomerModelOutput, context)
         return await self._invoker.invoke(
-            CustomerModelOutput,
+            VoiceCustomerModelOutput if self._fallback_on_correction else CustomerModelOutput,
             system_prompt=system_prompt,
             context=context,
         )
@@ -555,8 +346,9 @@ class SharedLLMCustomerModel:
 class SharedLLMTurnAnalysisModel:
     """Adapt the shared LLM factory to ``TurnAnalysisModel``."""
 
-    def __init__(self, model_factory: LLMFactory = get_llm) -> None:
+    def __init__(self, model_factory: LLMFactory = get_llm, *, voice_policy: ScenarioPolicyResolver | None = None) -> None:
         self._invoker = _StructuredInvoker(model_factory)
+        self._voice_policy = voice_policy
 
     async def analyze(
         self,
@@ -564,18 +356,46 @@ class SharedLLMTurnAnalysisModel:
         scenario: ScenarioContract,
         state: RoleplayState,
     ) -> TurnAnalysis:
-        return await self._invoker.invoke(
-            TurnAnalysis,
-            system_prompt=TURN_ANALYZER_SYSTEM_PROMPT,
-            context=_turn_analysis_context(advisor_message, scenario, state),
-        )
+        context = _turn_analysis_context(advisor_message, scenario, state)
+        if self._voice_policy and re.search(
+            r"chính sách|ưu đãi|miễn phí|khuyến mãi|bảo hành|trả góp|lệ phí", advisor_message, re.I,
+        ):
+            try:
+                policies = await asyncio.to_thread(self._voice_policy.resolve, scenario, state.target_date)
+            except (OSError, ValueError) as exc:
+                logging.getLogger(__name__).warning("Local call policy lookup failed type=%s", type(exc).__name__)
+                policies = []
+            sources = {
+                item.policy_id: [source.quote[:720] for source in item.sources[:2]]
+                for item in policies[:4] if item.sources
+            }
+            if sources:
+                context["current_policy_excerpts"] = sources
+                result = await self._invoker.invoke(
+                    VoiceTurnAnalysis,
+                    system_prompt=TURN_ANALYZER_SYSTEM_PROMPT + (
+                        "\nOnly report policy_conflict for a clear contradiction in the current advisor "
+                        "message. Use verbatim excerpts from the advisor's words and current_policy_excerpts. "
+                        "Questions, ambiguity and missing policy coverage are not contradictions."
+                    ),
+                    context=context,
+                )
+                conflict = getattr(result, "policy_conflict", None)
+                if conflict and (
+                    conflict.advisor_quote not in advisor_message
+                    or not any(conflict.source_quote in quote for quote in sources.get(conflict.policy_id, ()))
+                ):
+                    return result.model_copy(update={"policy_conflict": None})
+                return result
+        return await self._invoker.invoke(TurnAnalysis, system_prompt=TURN_ANALYZER_SYSTEM_PROMPT, context=context)
 
 
 class SharedLLMEvaluationModel:
     """Adapt the shared LLM factory to ``EvaluationModel``."""
 
     def __init__(self, model_factory: LLMFactory = get_llm) -> None:
-        self._invoker = _StructuredInvoker(model_factory)
+        self._invoker = _StructuredInvoker(model_factory, timeout=55.0)
+        self._model_factory = model_factory
 
     async def evaluate(
         self,
@@ -583,6 +403,8 @@ class SharedLLMEvaluationModel:
         system_prompt: str,
         context: dict[str, Any],
     ) -> EvaluationDraft:
+        if context.get("rubric_checks") and isinstance(self._model_factory(), ChatOpenAI):
+            return await self._evaluate_batches(system_prompt, context)
         # One bounded retry covers transient provider/structured-output failures.
         # The frozen transcript and evidence are unchanged between attempts.
         try:
@@ -590,6 +412,7 @@ class SharedLLMEvaluationModel:
                 EvaluationDraft,
                 system_prompt=system_prompt,
                 context=context,
+                prefer_json=True,
             )
         except StructuredModelInvocationError:
             return await self._invoker.invoke(
@@ -598,6 +421,51 @@ class SharedLLMEvaluationModel:
                 context=context,
             )
 
+    async def _evaluate_batches(self, system_prompt: str, context: dict[str, Any]) -> EvaluationDraft:
+        checks = context["rubric_checks"]
+        keys = list(checks)
+        prompt = (
+            system_prompt + "\nThis request covers only the supplied subset of rubric_checks. "
+            "Return those criteria exactly once. Apply special policy rules only if policy_accuracy "
+            "is requested. Use the shortest verbatim excerpt needed for evidence."
+        )
+
+        async def batch(names):
+            batch_context = {**context, "rubric_checks": {key: checks[key] for key in names}}
+            prefer_json = True
+            for attempt in range(2):
+                try:
+                    result = await self._invoker.invoke(
+                        EvaluationBatch, system_prompt=prompt, context=batch_context, prefer_json=prefer_json,
+                    )
+                    if {item.criterion.value for item in result.evaluations} == set(names) and len(result.evaluations) == len(names):
+                        return result
+                except StructuredModelInvocationError as exc:
+                    if attempt:
+                        raise
+                    failure = exc.__cause__
+                    if isinstance(failure, OutputParserException) or getattr(failure, "status_code", None) in {400, 422}:
+                        prefer_json = False
+                batch_context["batch_correction"] = "Return exactly the supplied criteria with their specified check IDs."
+            raise StructuredModelInvocationError("judge returned the wrong rubric criteria")
+
+        tasks = [asyncio.create_task(batch(keys[index : index + 2])) for index in range(0, len(keys), 2)]
+        try:
+            results = await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        return EvaluationDraft(
+            evaluations=[criterion for result in results for criterion in result.evaluations],
+            summary_strengths=[point for result in results for point in result.summary_strengths][:1],
+            summary_weaknesses=[point for result in results for point in result.summary_weaknesses][:2],
+            recommended_next_practice=next(
+                (result.recommended_next_practice for result in results if result.recommended_next_practice), None,
+            ),
+        )
+
     async def evaluate_factual_claims(
         self,
         *,
@@ -605,7 +473,9 @@ class SharedLLMEvaluationModel:
         context: dict[str, Any],
     ) -> FactualFindingsDraft:
         try:
-            return await self._invoker.invoke(FactualFindingsDraft, system_prompt=system_prompt, context=context)
+            return await self._invoker.invoke(
+                FactualFindingsDraft, system_prompt=system_prompt, context=context, prefer_json=True,
+            )
         except StructuredModelInvocationError:
             return await self._invoker.invoke(FactualFindingsDraft, system_prompt=system_prompt, context=context)
 
@@ -615,6 +485,7 @@ def build_practice_service(
     settings: Settings | None = None,
     model_factory: LLMFactory = get_llm,
     judge_model_factory: LLMFactory | None = None,
+    local_voice_model_factory: LLMFactory | None = None,
     retrieval_service: RetrievalService | None = None,
     checkpoint: SQLCheckpointRepository | None = None,
 ) -> PracticeService:
@@ -660,6 +531,11 @@ def build_practice_service(
         CustomerAgent(SharedLLMCustomerModel(model_factory)),
         resolved_checkpoint,
     )
+    if local_voice_model_factory is not None:
+        graph.configure_local_voice(
+            TurnAnalyzer(SharedLLMTurnAnalysisModel(local_voice_model_factory, voice_policy=startup_resolver)),
+            CustomerAgent(SharedLLMCustomerModel(local_voice_model_factory, fallback_on_correction=True)),
+        )
     return PracticeService(
         graph,
         scenarios,
@@ -668,6 +544,7 @@ def build_practice_service(
             policy_resolver=policy_resolver,
             judge_model=resolved_settings.practice_judge_model,
             scenario_ids={item.scenario_id for item in scenarios.list_public()},
+            detailed_checks=True,
         ),
         knowledge_evidence=RetrievalKnowledgeEvidenceProvider(resolved_retrieval),
         tracing=get_roleplay_tracing(),

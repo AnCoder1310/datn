@@ -142,7 +142,7 @@ export function renderMarkdownWithCitations(content, citations = [], onCitationC
               {bodyRows.map((r, rIdx) => {
                 const cells = parseCells(r);
                 return (
-                  <tr key={rIdx} style={{ backgroundColor: rIdx % 2 === 1 ? 'var(--color-white)' : '#FFFFFF' }}>
+                  <tr key={rIdx} style={{ backgroundColor: rIdx % 2 === 1 ? 'var(--color-gray-50)' : 'var(--color-surface)' }}>
                     {cells.map((cell, cIdx) => (
                       <td
                         key={cIdx}

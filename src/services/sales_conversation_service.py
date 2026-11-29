@@ -7,9 +7,11 @@ import os
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from src.integrations.customer_intelligence_store import (
     ANALYSIS_EXTRACTION_VERSION,
@@ -175,10 +177,19 @@ class SalesConversationService:
 
         return seeded_conversations
 
-    def get_conversation_details(self, conversation_id: str, message_limit: int | None = None) -> ConversationResponse | None:
+    def get_conversation_details(
+        self, conversation_id: str, message_limit: int | None = None, *, user_id: str | None = None,
+        customer: bool = False, connection=None,
+    ) -> ConversationResponse | None:
         """Fetch full conversation with message history, customer snapshot, memory, tasks, and lead status."""
         self.repository.ensure_schema()
-        with self.repository.engine.connect() as conn:
+        if connection is not None:
+            scope = nullcontext(connection)
+        elif user_id is not None:
+            scope = self.repository.conversation_read(conversation_id, user_id, customer=customer)
+        else:
+            scope = self.repository.engine.connect()
+        with scope as conn:
             metadata = self.repository.get_conversation_metadata(conversation_id, connection=conn)
             if metadata is None:
                 return None
@@ -195,6 +206,9 @@ class SalesConversationService:
                 )
                 latest_human = previous[0] if previous else None
             tasks = self.repository.list_tasks_for_customer(customer_id, connection=conn)
+            activities = self.repository.recent_customer_events(conn, customer_id)
+            if customer:
+                activities.append({"id": customer_id, "kind": "created", "occurred_at": customer["created_at"].isoformat()})
             milestones = active_milestones(IntelligenceStore(self.repository).milestone_history(customer_id, conn))
             if metadata["memory"].get("stage"):
                 metadata["memory"]["timeline"] = [{"id": m["id"], "title": m["action"], "description": m["action"],
@@ -228,6 +242,7 @@ class SalesConversationService:
             id=conversation_id,
             customer_id=customer_id,
             customer_name=customer["name"] if customer else "Khách hàng",
+            linked_customer=metadata.get("linked_customer", False),
             customer_location=customer.get("location") if customer else None,
             last_analyzed_at=row["last_analyzed_at"],
             analysis_version=row["analysis_version"],
@@ -241,11 +256,13 @@ class SalesConversationService:
             memory=metadata["memory"],
             tasks=tasks,
             milestones=milestones,
+            activities=activities,
             lead_status=lead_status,
         )
 
     def add_message(
-        self, conversation_id: str, content: str, sender_role: SenderRole = SenderRole.SALES
+        self, conversation_id: str, content: str, sender_role: SenderRole = SenderRole.SALES,
+        *, advisor_id: str | None = None,
     ) -> ChatMessageResponse:
         """Appends a message to the conversation with specified sender role."""
         return self.repository.add_message(
@@ -253,6 +270,7 @@ class SalesConversationService:
             sender_role=sender_role,
             content=content.strip(),
             sent_at=datetime.now(UTC),
+            advisor_id=advisor_id,
         )
 
     def add_sales_message(self, conversation_id: str, content: str) -> ChatMessageResponse:
@@ -263,24 +281,15 @@ class SalesConversationService:
         self, conversation_id: str, advisor_id: str, stage: LeadStage | None, reason: str = "",
     ) -> dict[str, Any]:
         """Keep the sales rep's stage separate from the latest AI assessment."""
-        from sqlalchemy import select
-
         repo = self.repository
-        repo.owned_conversation(conversation_id, advisor_id)
         if stage in (LeadStage.WON, LeadStage.LOST) and not reason.strip():
             raise ValueError("Cần lý do và xác nhận hợp đồng đã ký / đóng cơ hội.")
-        repo.ensure_schema()
-        with repo.engine.connect() as conn:
-            exists = conn.execute(select(repo.conversations.c.id)
-                                  .where(repo.conversations.c.id == conversation_id)).scalar_one_or_none()
-        if not exists:
-            raise LookupError(conversation_id)
         payload = {
             "stage": stage.value if stage else None, "reason": reason.strip(),
             "advisor_id": advisor_id, "updated_at": datetime.now(UTC).isoformat(),
         }
         repo.save_recommendation_or_draft(conversation_id, "lead_stage_override", payload)
-        return self.get_conversation_details(conversation_id).lead_status
+        return self.get_conversation_details(conversation_id, user_id=advisor_id).lead_status
 
     def create_followup_task(
         self,
@@ -342,13 +351,23 @@ class SalesConversationService:
                     snapshots[row["customer_id"]] = json.loads(row["snapshot_json"])
                 except (ValueError, TypeError):
                     snapshots[row["customer_id"]] = {}
-            task_stats = {row[0]: (row[1], row[2]) for row in conn.execute(
-                select(repo.tasks.c.customer_id, func.count(), func.sum(case((
-                    (repo.tasks.c.priority.in_(["high", "urgent"])) & (repo.tasks.c.ends_at <= datetime.now(UTC)) & (repo.tasks.c.status.in_(["pending", "in_progress"])), 1,
-                ), else_=0)))
-                .where(repo.tasks.c.customer_id.in_(ids), repo.tasks.c.status.not_in(["completed", "cancelled"]))
-                .group_by(repo.tasks.c.customer_id)
-            ).all()}
+            tasks = repo.tasks.c
+            now = datetime.now(UTC)
+            local_day = now.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).replace(hour=0, minute=0, second=0, microsecond=0)
+            start_today = local_day.astimezone(UTC)
+            end_today = start_today + timedelta(days=1)
+            deadline = func.coalesce(tasks.ends_at, tasks.due_at)
+            active = tasks.status.in_(("pending", "in_progress"))
+            task_stats = {row.customer_id: row for row in conn.execute(
+                select(tasks.customer_id, func.count().label("open_tasks"), func.sum(case((
+                    active & tasks.priority.in_(("high", "urgent")) & (deadline <= now), 1,
+                ), else_=0)).label("overdue"), func.sum(case((
+                    active & (deadline >= start_today) & (deadline < end_today), 1,
+                ), else_=0)).label("due_today"), func.min(case((active, deadline))).label("next_due"))
+                .where(tasks.customer_id.in_(ids), tasks.owner_sales_id == advisor_id,
+                       tasks.status.not_in(("completed", "cancelled")))
+                .group_by(tasks.customer_id)
+            )}
             last_message = repo.messages.alias("last_message")
             last_id = (
                 select(repo.messages.c.id)
@@ -447,6 +466,7 @@ class SalesConversationService:
                     else int(conversation["unprocessed_after_analysis"] or 0)
                 )
             )
+            stats = task_stats.get(cid)
             result.append({
                 "conversation_id": conv_id,
                 "customer_id": cid,
@@ -460,8 +480,10 @@ class SalesConversationService:
                 "message_total": msg_total,
                 "last_message_seq": last_seq,
                 "pending_analysis_count": pending_analysis_count,
-                "pending_tasks_count": task_stats.get(cid, (0, 0))[0],
-                "important_overdue_count": task_stats.get(cid, (0, 0))[1],
+                "pending_tasks_count": stats.open_tasks if stats else 0,
+                "important_overdue_count": stats.overdue if stats else 0,
+                "due_today_count": stats.due_today if stats else 0,
+                "next_due_at": str(stats.next_due).replace(" ", "T", 1) if stats and stats.next_due else None,
                 "last_sender_role": conversation["sender_role"] if conversation else None,
                 "interested_models": snapshot.get("interested_models", []),
                 "budget_vnd": snapshot.get("budget_vnd"),

@@ -263,3 +263,34 @@ async def test_todos_persist_per_manager_and_order_open_items_first(tmp_path):
     reopened = SQLPracticeRecordsRepository(url)
     assert [(t.text, t.done) for t in await reopened.list_todos("manager-a")] == [("Second", False), ("First", True)]
     assert [t.text for t in await reopened.list_todos("manager-b")] == ["Other"]
+
+
+@pytest.mark.asyncio
+async def test_only_one_concurrent_manager_decision_is_stored(tmp_path):
+    import asyncio
+    from threading import Barrier
+
+    db = f"sqlite:///{tmp_path / 'review-race.db'}"
+    records = SQLPracticeRecordsRepository(db)
+    other_worker = SQLPracticeRecordsRepository(db)
+    await records.register("race", "scenario-1", "advisor-a")
+    await records.complete("race", draft("race"))
+    await other_worker.manager_attempt("race")
+    party = Barrier(2)
+
+    def review(repository, manager):
+        party.wait(timeout=5)
+        try:
+            return asyncio.run(repository.approve(
+                "race", manager, ManagerReviewDecision(general_comment=manager),
+            ))
+        except ReviewConflictError:
+            return None
+
+    results = await asyncio.gather(asyncio.to_thread(review, records, "manager-a"),
+                                   asyncio.to_thread(review, other_worker, "manager-b"))
+    winner, = (result for result in results if result is not None)
+    saved = await records.review_details("race")
+    assert saved.manager_id == winner.manager_id
+    assert saved.general_comment == winner.manager_id
+    assert saved.ai_draft == winner.ai_draft

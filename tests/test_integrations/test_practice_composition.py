@@ -82,34 +82,32 @@ async def test_composed_service_runs_practice_through_draft_evaluation(tmp_path:
     ]
 
     def evaluation_output(messages):
-        return {
-            "evaluations": [
-                {
-                    "criterion": criterion,
-                    "status": "assessed" if criterion == "policy_accuracy" else "unassessed",
-                    "score": 1 if criterion == "policy_accuracy" else None,
-                    "evidence": [
-                        {
-                            "message_id": json.loads(messages[1].content.removeprefix("CONTEXT_JSON:\n"))["transcript"][
-                                0
-                            ]["message_id"],
-                            "quote": "VF 5 có chính sách bảo hành",
-                        }
-                    ]
-                    if criterion == "policy_accuracy"
-                    else [],
-                    "reason": "Chưa đủ cơ hội quan sát trong transcript ngắn.",
-                }
-                for criterion in (
-                    "need_discovery",
-                    "product_knowledge",
-                    "objection_handling",
-                    "policy_accuracy",
-                    "closing_next_step",
-                )
-            ],
-            "factual_findings": [],
-        }
+        context = json.loads(messages[1].content.removeprefix("CONTEXT_JSON:\n"))
+        evidence = [{
+            "message_id": context["transcript"][0]["message_id"],
+            "quote": "VF 5 có chính sách bảo hành",
+        }]
+        evaluations = []
+        for criterion, anchors in context["rubric_checks"].items():
+            policy = criterion == "policy_accuracy"
+            evaluations.append({
+                "criterion": criterion,
+                "status": "assessed" if policy else "unassessed",
+                "score": 1 if policy else None,
+                "evidence": evidence if policy else [],
+                "reason": "Khách hỏi thêm về điều kiện bảo hành." if policy else "Chưa đủ cơ hội quan sát.",
+                "improvement_suggestion": "Giải thích điều kiện bảo hành sau khi kiểm tra nguồn." if policy else None,
+                "checks": [
+                    {
+                        "check_id": anchor["check_id"],
+                        "verdict": ("met", "missed", "not_applicable")[index] if policy else "not_applicable",
+                        "evidence": evidence if policy and index < 2 else [],
+                        "reason": "Tư vấn viên có đề cập bảo hành." if policy else "Chưa quan sát được.",
+                    }
+                    for index, anchor in enumerate(anchors)
+                ],
+            })
+        return {"evaluations": evaluations, "factual_findings": []}
 
     def factual_output(messages):
         context = json.loads(messages[1].content.removeprefix("CONTEXT_JSON:\n"))
@@ -136,8 +134,9 @@ async def test_composed_service_runs_practice_through_draft_evaluation(tmp_path:
     judge.outputs[EvaluationDraft] = [evaluation_output]
     judge.outputs[FactualFindingsDraft] = [factual_output]
     retriever = RecordingRetriever()
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'practice.db'}")
     service = build_practice_service(
-        settings=Settings(database_url=f"sqlite:///{tmp_path / 'practice.db'}"),
+        settings=settings,
         model_factory=lambda: model,
         judge_model_factory=lambda: judge,
         retrieval_service=retriever,
@@ -162,7 +161,7 @@ async def test_composed_service_runs_practice_through_draft_evaluation(tmp_path:
         CustomerModelOutput,
     ]
     assert [schema for schema, _ in judge.calls] == [EvaluationDraft, FactualFindingsDraft]
-    assert result.result.judge_model in ("deepseek/deepseek-v3.2", "ag/gemini-3.8-flash-high")
+    assert result.result.judge_model == settings.practice_judge_model
 
 
 def test_default_judge_factory_uses_configured_provider_model(monkeypatch, tmp_path):

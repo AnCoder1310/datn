@@ -1,0 +1,434 @@
+/* Content only. Management navigation and the shared application header use managerShell.css. */
+.admin-shell .manager-app-content {
+  --management-panel-gap: 21px;
+  --management-navy: var(--color-management-navy);
+  padding-inline: clamp(14px, 2.4vw, 38px);
+  --management-panel-padding: clamp(14px, 1.6vw, 22px);
+  --management-panel-shadow: 0 2px 5px rgb(var(--color-shadow-rgb) / .035);
+}
+
+.manager-app-content :is(.manager-assignment-page, .manager-scenario-page, .md-dashboard, .manager-accounts-page) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--management-panel-gap);
+}
+
+.manager-app-content .manager-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  min-width: 0;
+  padding: 3px 0 5px;
+}
+
+.manager-app-content .manager-page-heading-main,
+.manager-app-content .manager-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.manager-app-content .manager-page-actions { flex-wrap: wrap; gap: 8px; }
+
+.manager-app-content .manager-page-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 43px;
+  width: 43px;
+  height: 43px;
+  border-radius: 12px;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+.manager-app-content :is(.manager-page-heading, .manager-overview) h1 {
+  margin: 0;
+  font-size: clamp(1.36rem, 2.28vw, 1.9rem);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -.042em;
+}
+
+.manager-app-content .manager-page-heading p {
+  margin: 5px 0 0;
+  color: var(--color-text-secondary);
+  font-size: .84rem;
+  line-height: 1.5;
+}
+
+.manager-app-content > .manager-page-heading + .manager-directory { margin-top: 12px; }
+.manager-app-content :is(.manager-page-actions, .md-panel-row, .manager-scenario-controls) .md-btn { gap: 7px; }
+.manager-app-content .md-btn { padding-inline: 13px; }
+
+.admin-shell .manager-app-content :is(.md-panel, .manager-accounts-card) {
+  padding: var(--management-panel-padding);
+  box-shadow: var(--management-panel-shadow);
+}
+
+.manager-app-content .md-panel-title { font-size: 1.02rem; }
+.manager-app-content .md-panel-row { align-items: center; }
+.manager-app-content .manager-accounts-card-head { margin-bottom: 0; padding-bottom: 12px; }
+.manager-app-content .manager-card-head-title > svg { color: var(--color-primary); }
+
+/* The overview reads top-to-bottom: summary, analysis, then operational queues. */
+.manager-app-content .manager-overview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.manager-overview-demo {
+  margin: 0;
+  font-size: .75rem;
+  color: var(--color-text-secondary);
+}
+
+.manager-overview-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  margin: 16px 0 0;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.manager-overview-metrics > div {
+  min-width: 0;
+  padding: 15px clamp(14px, 2.2vw, 26px);
+}
+
+.manager-overview-metrics > div + div { border-inline-start: 1px solid var(--color-border); }
+
+.manager-overview-metrics dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-text-secondary);
+  font-size: .78rem;
+  font-weight: 500;
+}
+
+.manager-overview-metrics dt svg { flex-shrink: 0; color: var(--management-navy); }
+
+.manager-overview-metrics dd {
+  margin: 7px 0 0;
+  color: var(--management-navy);
+  font-size: clamp(1.5rem, 2.7vw, 2.25rem);
+  font-weight: 750;
+  line-height: 1.1;
+}
+
+.manager-dashboard-analysis {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(250px, 1fr);
+  align-items: start;
+  gap: var(--management-panel-gap);
+}
+
+.admin-shell .manager-app-content .md-today {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  padding: 15px var(--management-panel-padding);
+}
+
+.manager-app-content .md-today h2 { grid-column: 1 / -1; color: var(--color-text-strong); font-weight: 700; }
+.manager-app-content .md-today-item {
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--color-text-secondary);
+  background: var(--color-primary-soft);
+  font-size: .78rem;
+  line-height: 1.4;
+}
+.manager-app-content .md-today-item--warn { background: var(--color-warning-bg); }
+.manager-app-content .md-today-item strong { color: var(--color-primary); }
+.manager-app-content .md-today-item--warn strong { color: var(--color-warning); }
+.manager-app-content .md-today-actions { grid-column: 1 / -1; }
+.manager-app-content .md-today-actions:empty { display: none; }
+
+/* Table density and control styling are scoped to manager content. */
+.manager-app-content .admin-table { color: var(--color-text-primary); }
+.manager-app-content .admin-table-toolbar { gap: 7px; margin: 11px 0 9px; }
+.manager-app-content .md-panel > .admin-table:first-child .admin-table-toolbar { margin-top: 0; }
+.manager-app-content .admin-table :is(.admin-table-search, select, input[type="date"], summary, .admin-table-toolbar > button, .admin-table-tools > button) {
+  min-height: 35px;
+  border-color: var(--color-border-strong);
+  color: var(--color-text-secondary);
+  font-size: .79rem;
+}
+
+.manager-app-content .admin-table-search { max-width: 325px; background: var(--color-gray-50); }
+.manager-app-content .admin-table .admin-table-search input {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: 0;
+  border-radius: 0;
+}
+
+.manager-app-content .admin-table-scroll { border-radius: 8px; }
+.manager-app-content .admin-table table { font-size: .8rem; }
+.manager-app-content .admin-table :is(th, td) { padding: 9px 12px; border-bottom-color: var(--color-border); }
+.manager-app-content .admin-table th {
+  background: var(--color-surface-alt);
+  color: var(--color-gray-700);
+}
+.manager-app-content .admin-table th button { color: inherit; }
+.manager-app-content .admin-table td:first-child { color: var(--color-text-strong); font-weight: 600; }
+.manager-app-content .admin-table tbody tr:nth-child(even):not([aria-selected='true']) { background: var(--color-gray-50); }
+.manager-app-content .admin-table tbody tr:not([aria-selected='true']):hover { background: var(--color-primary-soft); }
+.manager-app-content .admin-table td > button {
+  min-height: 31px;
+  padding: 4px 8px;
+  border-color: var(--color-border);
+  white-space: nowrap;
+  font-size: .76rem;
+  font-weight: 600;
+}
+.manager-app-content .admin-table-pagination { padding-top: 11px; }
+.manager-app-content .admin-table-state {
+  padding: 19px 12px;
+  background: var(--color-primary-soft);
+  border: 1px dashed var(--color-border-strong);
+}
+
+.manager-app-content .showroom-section { flex: none; align-content: start; gap: 0; }
+.manager-app-content .showroom-empty { background: var(--color-primary-soft); }
+.manager-app-content .showroom-empty p { font-size: .83rem; }
+.manager-app-content .manager-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 25px;
+  padding: 2px 7px;
+  margin-inline-start: 5px;
+  border-radius: 14px;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-size: .75rem;
+  vertical-align: middle;
+}
+
+.admin-shell .manager-app-content .manager-notice { padding-block: 0; }
+.manager-notice > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 0;
+  color: var(--color-primary);
+  font-size: .85rem;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+.manager-notice > summary::-webkit-details-marker { display: none; }
+.manager-notice > summary span { flex: 1; }
+.manager-notice[open] > summary svg:last-child { transform: rotate(180deg); }
+.manager-notice > form { max-width: 560px; padding: 14px 0; border-top: 1px solid var(--color-border); }
+.manager-notice > form > label { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: .8rem; }
+.manager-notice > form > button { align-self: flex-start; }
+
+.manager-app-content .manager-assignment-form-card { margin-bottom: 0; }
+.manager-assignment-form-card .manager-assignment-grid {
+  margin-top: 13px;
+  gap: 11px;
+}
+
+.manager-assignment-form-card .form-group { min-width: 0; margin: 0; }
+.manager-assignment-form-card :is(.form-input, .form-select) { min-width: 0; min-height: 40px; height: 40px; }
+.manager-assignment-form-card .form-label { font-size: .79rem; }
+.manager-assignment-form-card .manager-assignment-submit-btn { height: 40px; padding-inline: 14px; }
+
+/* Scenario brief and generation options share one surface, with a single divider. */
+.admin-shell .manager-app-content .manager-scenario-composer { padding: 0; }
+.manager-scenario-composer form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 30%);
+  align-items: stretch;
+}
+.manager-scenario-brief,
+.manager-scenario-controls { padding: clamp(15px, 2vw, 26px); min-width: 0; }
+.manager-scenario-input { display: grid; gap: 7px; margin-top: 16px; }
+.manager-scenario-input label { font-size: .8rem; font-weight: 600; color: var(--color-text-secondary); }
+.manager-scenario-input textarea {
+  display: block;
+  width: 100%;
+  min-height: 130px;
+  padding: 11px 13px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: .88rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+.manager-app-content .manager-scenario-input textarea:focus {
+  border-color: var(--management-navy);
+  outline: 0;
+  box-shadow: 0 0 0 3px var(--color-primary-light);
+}
+.manager-scenario-suggestions {
+  display: grid;
+  gap: 7px;
+  margin-top: 13px;
+  color: var(--color-text-secondary);
+  font-size: .76rem;
+}
+.manager-scenario-suggestions > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.manager-scenario-suggestions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--color-gray-100);
+  color: var(--management-navy);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.manager-scenario-suggestions button:hover:not(:disabled) { border-color: var(--color-primary-border); }
+.manager-scenario-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  border-inline-start: 1px solid var(--color-border);
+  border-radius: 0 12px 12px 0;
+  background: var(--color-gray-50);
+}
+.manager-scenario-controls h3 { margin: 0; font-size: .93rem; }
+.manager-scenario-controls fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
+.manager-scenario-controls legend { padding: 0; margin-bottom: 6px; font-size: .78rem; color: var(--color-text-secondary); }
+.manager-scenario-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-gray-100);
+}
+.manager-scenario-levels label { position: relative; text-align: center; }
+.manager-scenario-levels input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.manager-scenario-levels span {
+  display: block;
+  padding: 6px 3px;
+  border-radius: 5px;
+  color: var(--color-text-secondary);
+  font-size: .72rem;
+  line-height: 1.35;
+}
+.manager-scenario-levels input:checked + span { background: var(--color-surface); color: var(--management-navy); font-weight: 700; box-shadow: var(--management-panel-shadow); }
+.manager-scenario-levels input:focus-visible + span { outline: 2px solid var(--management-navy); outline-offset: -1px; }
+.manager-scenario-autosave { display: flex; align-items: flex-start; gap: 8px; color: var(--color-text-primary); font-size: .78rem; }
+.manager-scenario-autosave input { flex: 0 0 auto; margin: 2px 0 0; accent-color: var(--management-navy); }
+.manager-scenario-autosave small { display: block; margin-top: 3px; color: var(--color-text-secondary); font-size: .73rem; }
+.manager-app-content .manager-scenario-controls > button { margin-top: auto; min-height: 41px; }
+.manager-scenario-composer .md-state { margin: 0 16px 16px; }
+.manager-notice :is(select, input, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  font: inherit;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+.admin-shell .manager-app-content .admin-accounts-layout.has-editor {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 30%);
+}
+.manager-app-content .manager-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+.manager-app-content .manager-assignment-form-card .manager-assignment-grid {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(130px, .8fr);
+}
+.showroom-editor h2 { margin: 0; font-size: 1.02rem; }
+.showroom-editor-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr); gap: 16px; }
+.showroom-editor-grid fieldset { min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 8px; }
+.showroom-editor-grid fieldset legend { color: var(--color-text-secondary); font-size: .78rem; font-weight: 600; }
+.showroom-editor-grid .showroom-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.showroom-editor-grid .showroom-fields label { font-size: .8rem; }
+
+@media (max-width: 1050px) {
+  .manager-app-content .manager-assignment-form-card .manager-assignment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-shell .manager-app-content .admin-accounts-layout.has-editor { grid-template-columns: minmax(0, 1fr); }
+  .admin-accounts-layout.has-editor .manager-account-form-card { grid-row: 1; }
+}
+
+@media (max-width: 780px) {
+  .manager-dashboard-analysis, .showroom-editor-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 620px) {
+  .manager-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .manager-overview-metrics > div:nth-child(odd) { border-inline-start: 0; }
+  .manager-overview-metrics > div:nth-child(n + 3) { border-top: 1px solid var(--color-border); }
+  .manager-app-content .md-today-item { grid-column: 1 / -1; }
+  .manager-app-content .md-today-actions { margin-inline-start: 0; }
+  .manager-app-content .admin-table-search { max-width: none; }
+  .manager-app-content .admin-table :is(th, td):is([data-column="title"], [data-column="scenario"], [data-column="context"]) { min-width: 190px; }
+  .manager-app-content .admin-table td[data-column="status"] { white-space: nowrap; }
+  .manager-scenario-composer form, .manager-app-content .manager-assignment-form-card .manager-assignment-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .manager-scenario-controls { border-inline-start: 0; border-top: 1px solid var(--color-border); border-radius: 0 0 12px 12px; }
+}
+
+.manager-app-content .admin-table-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.manager-app-content .admin-table-filters > select { max-width: min(220px, 100%); }
+.manager-app-content .admin-advanced-filters .admin-column-options { left: 0; right: auto; }
+.manager-app-content .admin-advanced-filters label { justify-content: space-between; flex-wrap: wrap; }
+.manager-app-content .admin-advanced-filters .admin-column-options { min-width: min(230px, 72vw); }
+.admin-shell .manager-app-content .manager-directory {
+  padding: var(--management-panel-padding) 0 0;
+}
+.manager-app-content .manager-directory > .md-panel-title,
+.manager-app-content .manager-directory > .manager-accounts-card-head,
+.manager-app-content .manager-directory .admin-table :is(.admin-table-toolbar, .admin-table-pagination) {
+  padding-inline: var(--management-panel-padding);
+}
+.manager-app-content .manager-directory .admin-table-scroll {
+  border-inline: 0;
+  border-bottom: 0;
+  border-radius: 0 0 11px 11px;
+}
+.manager-app-content .manager-directory .admin-table-scroll:has(+ .admin-table-pagination) { border-radius: 0; }
+.manager-app-content .manager-directory .admin-table-pagination {
+  padding-block: 9px;
+  border-top: 1px solid var(--color-border);
+}
+.manager-app-content .manager-directory .admin-table-state {
+  margin: 0 var(--management-panel-padding) var(--management-panel-padding);
+}
+.manager-app-content .manager-directory .admin-table :is(th, td):first-child { padding-inline-start: var(--management-panel-padding); }
+.manager-app-content .manager-directory .admin-table :is(th, td):last-child { padding-inline-end: var(--management-panel-padding); }
+.manager-app-content .showroom-history { margin: 10px var(--management-panel-padding) var(--management-panel-padding); }
+
+@media (max-width: 620px) {
+  .manager-app-content .admin-table-filters { flex: 1 1 100%; }
+}

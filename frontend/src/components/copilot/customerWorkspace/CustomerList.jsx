@@ -13,9 +13,9 @@ const QUEUE_FILTERS = [
 ];
 
 const SORT_OPTIONS = [
+  { id: 'recent', label: 'Tin mới nhất' },
   { id: 'urgency', label: 'Khẩn cấp' },
   { id: 'waiting', label: 'Chờ lâu nhất' },
-  { id: 'recent', label: 'Tin mới nhất' },
   { id: 'deadline', label: 'Hạn công việc' },
 ];
 
@@ -35,11 +35,17 @@ export function CustomerList({
   onAnalyzeBatch,
   onCancelBatch,
 }) {
-  const [sort, setSort] = useState('urgency');
+  const [sort, setSort] = useState('recent');
+  const [pagination, setPagination] = useState({ key: '', page: 1 });
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState({});
 
   const filtered = filterCustomers(customers, query, filter, sort);
+  const pageSize = 25;
+  const pageKey = JSON.stringify([query, filter, sort]);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.min(pagination.key === pageKey ? pagination.page : 1, totalPages);
+  const visibleCustomers = filtered.slice((page - 1) * pageSize, page * pageSize);
   const analyzable = customers.filter((customer) => customer.messageTotal > 0);
   const unprocessed = analyzable.filter((customer) => customer.pendingAnalysis > 0 || customer.requiresReanalysis);
   const selectedIds = analyzable.filter((customer) => checked[customer.id]).map((customer) => customer.id);
@@ -50,10 +56,7 @@ export function CustomerList({
   // Counts for each tab
   const counts = {
     attention: customers.filter((c) => c.attention).length,
-    today: customers.filter((c) => {
-      const todayStr = new Date().toISOString().slice(0, 10);
-      return (c.tasks || []).some((t) => t.starts_at?.startsWith(todayStr)) || c.attention;
-    }).length,
+    today: customers.filter((c) => c.dueToday || c.attention).length,
     active: customers.filter((c) => ['new', 'discovery', 'qualified', 'considering', 'negotiating', 'deposit_process'].includes(c.stageId)).length,
     all: customers.length,
     won: customers.filter((c) => c.stageId === 'won').length,
@@ -92,7 +95,7 @@ export function CustomerList({
       <div className="sw-list-heading">
         <div className="sw-list-title-wrap">
           <h2>Hộp thư</h2>
-          <span className="sw-active-customers-badge">{filtered.length} / {counts.all} khách hàng</span>
+          <span className="sw-active-customers-badge">{filtered.length === counts.all ? counts.all : `${filtered.length}/${counts.all}`} khách</span>
         </div>
         {!batchProgress?.running && analyzable.length > 0 && !error && (
           selecting ? (
@@ -275,14 +278,16 @@ export function CustomerList({
             )}
           </div>
         ) : (
-          filtered.map((customer) => {
-            const latest = customer.messages.at(-1);
+          visibleCustomers.map((customer) => {
             const isAnalyzing = Boolean(analysisIds[customer.id]);
             const isChecked = Boolean(checked[customer.id]);
             const isSelected = !selecting && selectedId === customer.id;
             const primaryModel = customer.primaryModel ? `VF ${customer.primaryModel}` : customer.model || 'VinFast';
-            const isUnread = customer.attention && customer.attentionReason?.includes('chờ phản hồi');
-            const isOverdue = customer.attention && customer.attentionReason?.includes('quá hạn');
+            const priority = {
+              3: { label: 'Chờ trả lời', className: 'is-waiting', Icon: Clock },
+              2: { label: 'Quá hạn', className: 'is-overdue', Icon: AlertCircle },
+              1: { label: 'Ít tương tác', className: '', Icon: Clock },
+            }[customer.attentionRank];
 
             return (
               <button
@@ -308,15 +313,16 @@ export function CustomerList({
                   <div className="sw-customer-row-top">
                     <div className="sw-name-badge-group">
                       <strong className="sw-customer-name-text">{customer.name}</strong>
+                      {customer.unreadCount > 0 && <span className="sw-active-customers-badge" aria-label={`${customer.unreadCount} tin nhắn chưa đọc`}>{customer.unreadCount}</span>}
                       {primaryModel && <span className="sw-vehicle-model-pill">{primaryModel}</span>}
                     </div>
-                    <time className="sw-time-stamp">{latest?.time || customer.lastMessageTime || customer.time}</time>
+                    <time className="sw-time-stamp">{customer.lastMessageTime || customer.time}</time>
                   </div>
 
                   {/* ROW 2: LAST MESSAGE PREVIEW */}
                   <p className="sw-message-preview">
-                    {latest?.role === 'sales' ? <span className="sw-sales-prefix">Bạn: </span> : ''}
-                    {latest?.content || customer.preview}
+                    {customer.lastMessageRole === 'sales' ? <span className="sw-sales-prefix">Bạn: </span> : ''}
+                    {customer.preview}
                   </p>
 
                   {/* ROW 3: STAGE BADGE + URGENCY INDICATORS */}
@@ -328,22 +334,15 @@ export function CustomerList({
                     ) : (
                       <>
                         <StageBadge customer={customer} />
-                        {isUnread && (
-                          <span className="sw-urgent-tag is-waiting">
-                            <Clock size={10} /> Chờ trả lời
+                        {priority ? (
+                          <span className={`sw-urgent-tag ${priority.className}`} title={customer.attentionReason}>
+                            <priority.Icon size={10} /> {priority.label}
                           </span>
-                        )}
-                        {isOverdue && (
-                          <span className="sw-urgent-tag is-overdue">
-                            <AlertCircle size={10} /> Quá hạn
+                        ) : customer.requiresReanalysis || customer.pendingAnalysis > 0 ? (
+                          <span className="sw-unprocessed-pill" title="Phân tích khách hàng cần cập nhật">
+                            {customer.pendingAnalysis > 0 ? `+${customer.pendingAnalysis} tin mới` : 'Cần phân tích lại'}
                           </span>
-                        )}
-                        {customer.pendingAnalysis > 0 && (
-                          <span className="sw-unprocessed-pill">+{customer.pendingAnalysis}</span>
-                        )}
-                        {customer.requiresReanalysis && !customer.pendingAnalysis && (
-                          <span className="sw-unprocessed-pill">Cần cập nhật</span>
-                        )}
+                        ) : null}
                       </>
                     )}
                   </div>
@@ -353,6 +352,15 @@ export function CustomerList({
           })
         )}
       </div>
+      {!error && totalPages > 1 && (
+        <nav className="sw-inline-actions" aria-label="Phân trang khách hàng">
+          <button type="button" className="sw-secondary-button" disabled={page === 1}
+            onClick={() => setPagination({ key: pageKey, page: page - 1 })}>Trang trước</button>
+          <span aria-live="polite">{page} / {totalPages}</span>
+          <button type="button" className="sw-secondary-button" disabled={page === totalPages}
+            onClick={() => setPagination({ key: pageKey, page: page + 1 })}>Trang sau</button>
+        </nav>
+      )}
     </section>
   );
 }

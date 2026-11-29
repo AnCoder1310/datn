@@ -1,6 +1,13 @@
-import { CloseIcon, CheckIcon } from '../common/Icons';
+import { CloseIcon, CheckIcon, BellIcon } from '../common/Icons';
 
-export function NotificationDrawer({ isOpen, onClose, notifications, onMarkAllRead, onSelectNotification }) {
+export function NotificationBell({ count, onOpen }) {
+  return <button type="button" className="icon-badge-btn" onClick={onOpen} aria-label={count ? `Thông báo, ${count} chưa đọc` : 'Thông báo'} title="Thông báo">
+    <BellIcon style={{ width: 16, height: 16 }} />
+    {count > 0 && <span className="notif-badge-pill">{count > 99 ? '99+' : count}</span>}
+  </button>;
+}
+
+export function NotificationDrawer({ isOpen, onClose, notifications, count, error, more, unreadOnly, onFilter, onRetry, onMore, onMarkAllRead, onSelectNotification }) {
   if (!isOpen) return null;
 
   return (
@@ -9,19 +16,20 @@ export function NotificationDrawer({ isOpen, onClose, notifications, onMarkAllRe
         position: 'fixed',
         inset: 0,
         zIndex: 100,
-        backgroundColor: 'rgba(0, 0, 0,0.4)',
+        backgroundColor: 'rgb(var(--color-shadow-rgb) / 0.4)',
         display: 'flex',
         justifyContent: 'flex-end',
       }}
       onClick={onClose}
     >
-      <div
+      <div role="dialog" aria-modal="true" aria-label="Thông báo hệ thống"
+        onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}
         style={{
           width: '100%',
           maxWidth: 380,
           height: '100%',
           backgroundColor: 'var(--color-white)',
-          boxShadow: '-8px 0 24px rgba(0, 0, 0, 0.08)',
+          boxShadow: '-8px 0 24px rgb(var(--color-shadow-rgb) / 0.08)',
           display: 'flex',
           flexDirection: 'column',
           animation: 'slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
@@ -48,10 +56,11 @@ export function NotificationDrawer({ isOpen, onClose, notifications, onMarkAllRe
 
         <div style={{ padding: '12px 24px', borderBottom: '1px solid var(--color-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)' }}>
-            {notifications.filter((n) => !n.read).length} thông báo chưa đọc
+            {count} thông báo chưa đọc
           </span>
           <button
             onClick={onMarkAllRead}
+            disabled={!count}
             style={{ fontSize: '0.78rem', color: 'var(--color-text-primary)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
             <CheckIcon style={{ width: 12, height: 12 }} /> Đánh dấu đã đọc
@@ -59,33 +68,38 @@ export function NotificationDrawer({ isOpen, onClose, notifications, onMarkAllRe
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+          <button type="button" className="sw-text-button" aria-pressed={unreadOnly} onClick={() => onFilter(!unreadOnly)}>
+            Chỉ hiện thông báo chưa đọc
+          </button>
+          {error && <p role="alert">{error} <button type="button" onClick={() => onRetry()}>Thử lại</button></p>}
+          {!error && !notifications.length && <p>Chưa có thông báo.</p>}
           {notifications.map((item) => (
-            <div
+            <button type="button"
               key={item.id}
-              onClick={() => {
-                onSelectNotification(item);
-                onClose();
-              }}
+              onClick={() => onSelectNotification(item)}
               style={{
+                width: '100%',
+                textAlign: 'left',
                 padding: '14px 16px',
                 borderRadius: 10,
-                backgroundColor: item.read ? '#FFFFFF' : '#F5F5F7',
-                border: item.read ? '1px solid #E8E8ED' : '1px solid rgba(29, 29, 31, 0.08)',
+                backgroundColor: item.read_at ? 'var(--color-surface)' : 'var(--color-primary-soft)',
+                border: item.read_at ? '1px solid var(--color-border)' : '1px solid var(--color-primary-border)',
                 marginBottom: 10,
                 cursor: 'pointer',
                 transition: 'all 0.2s',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
-                <h4 style={{ fontSize: '0.85rem', fontWeight: item.read ? 600 : 700, color: 'var(--color-text-primary)' }}>
-                  {!item.read && <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', backgroundColor: 'var(--color-aqua-primary)', marginRight: 6 }} />}
+                <h4 style={{ fontSize: '0.85rem', fontWeight: item.read_at ? 600 : 700, color: 'var(--color-text-primary)' }}>
+                  {!item.read_at && <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', backgroundColor: 'var(--color-aqua-primary)', marginRight: 6 }} />}
                   {item.title}
                 </h4>
               </div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', lineHeight: 1.4, marginBottom: 8 }}>{item.content}</p>
-              <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>{item.time}</span>
-            </div>
+              <p style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', lineHeight: 1.4, marginBottom: 8 }}>{item.body}</p>
+              <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>{new Date(item.created_at).toLocaleString('vi-VN')}</span>
+            </button>
           ))}
+          {more && <button type="button" onClick={onMore}>Xem thêm thông báo</button>}
         </div>
       </div>
     </div>

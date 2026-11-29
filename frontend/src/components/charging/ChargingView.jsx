@@ -51,7 +51,7 @@ export function ChargingView({ onConsultCopilot }) {
       {/* HEADER & OVERVIEW STATS */}
       <div className="card-dark" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255, 255, 255, 0.1)', padding: '4px 10px', borderRadius: 9999, marginBottom: 8 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, backgroundColor: 'rgb(var(--color-white-rgb) / 0.1)', padding: '4px 10px', borderRadius: 9999, marginBottom: 8 }}>
             <BoltIcon style={{ width: 13, height: 13, color: 'var(--color-text-primary)' }} />
             <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-border)' }}>
               Mạng lưới Trạm sạc V-GREEN Toàn quốc
@@ -66,7 +66,7 @@ export function ChargingView({ onConsultCopilot }) {
         </div>
 
         {/* Stats Grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 14, paddingTop: 16, borderTop: '1px solid rgba(255, 255, 255, 0.12)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 14, paddingTop: 16, borderTop: '1px solid rgb(var(--color-white-rgb) / 0.12)' }}>
           <div>
             <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', display: 'block' }}>Tổng cổng sạc:</span>
             <strong style={{ fontSize: '1.4rem', color: 'var(--color-text-primary)' }}>{NETWORK_STATS.total_ports}</strong>

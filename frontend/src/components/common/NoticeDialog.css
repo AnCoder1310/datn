@@ -1,4 +1,4 @@
-/* VINFAST AUTOMOTIVE MONOCHROME — NOTICE DIALOG */
+/* Shared notice dialog and semantic variants. */
 .notice-dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -6,12 +6,14 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--color-overlay);
   animation: notice-fade 180ms ease-out;
 }
 
 .notice-dialog {
-  --notice-tone: var(--color-text-primary);
+  --notice-tone: var(--color-info);
+  --notice-tint: var(--color-info-bg);
+  --notice-line: var(--color-info-border);
   width: 100%;
   max-width: 420px;
   max-height: calc(100dvh - 40px);
@@ -21,20 +23,26 @@
   border: 1px solid var(--color-border);
   background: var(--color-white);
   color: var(--color-text-primary);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 16px 40px rgb(var(--color-shadow-rgb) / 0.12);
   animation: notice-enter 180ms ease-out;
 }
 
 .notice-dialog-error {
-  --notice-tone: var(--color-text-primary);
+  --notice-tone: var(--color-danger);
+  --notice-tint: var(--color-danger-bg);
+  --notice-line: var(--color-danger-border);
 }
 
 .notice-dialog-warning {
-  --notice-tone: var(--color-text-primary);
+  --notice-tone: var(--color-warning);
+  --notice-tint: var(--color-warning-bg);
+  --notice-line: var(--color-warning-border);
 }
 
 .notice-dialog-success {
-  --notice-tone: var(--color-text-primary);
+  --notice-tone: var(--color-success);
+  --notice-tint: var(--color-success-bg);
+  --notice-line: var(--color-success-border);
 }
 
 .notice-dialog-icon {
@@ -43,9 +51,9 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--color-white);
-  border: 1px solid var(--color-border);
-  color: var(--color-text-primary);
+  background: var(--notice-tint);
+  border: 1px solid var(--notice-line);
+  color: var(--notice-tone);
   font-size: 20px;
   font-weight: 700;
   margin-bottom: 16px;
@@ -84,32 +92,32 @@
 }
 
 .notice-dialog-action-primary {
-  background: #F1F5F9;
-  color: #0F172A;
-  border: 1px solid #CBD5E1;
+  background: var(--color-gray-50);
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary-border);
   font-weight: 700;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 1px 3px rgb(var(--color-shadow-rgb) / 0.05);
 }
 
 .notice-dialog-action-primary:hover {
-  background: #E2E8F0;
-  border-color: #94A3B8;
-  color: #000000;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  background: var(--color-selection);
+  border-color: var(--color-gray-500);
+  color: var(--color-primary);
+  box-shadow: 0 2px 6px rgb(var(--color-shadow-rgb) / 0.08);
   transform: translateY(-1px);
 }
 
 .notice-dialog-action-secondary {
-  background: #FFFFFF;
-  border: 1px solid #E2E8F0;
-  color: #475569;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
   font-weight: 600;
 }
 
 .notice-dialog-action-secondary:hover {
-  background: #F8FAFC;
-  border-color: #CBD5E1;
-  color: #0F172A;
+  background: var(--color-selection);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
 }
 
 .notice-dialog-action:focus-visible {
