@@ -39,6 +39,24 @@
   --color-home-overlay-rgb: 5 5 6;
   --color-home-hero-rgb: 17 18 20;
 
+  /* Customer portal design system (premium automotive) */
+  --color-lx-black: #0A0A0A;
+  --color-lx-white: #FFFFFF;
+  --color-lx-graphite: #1A1A1A;
+  --color-lx-gray: #777777;
+  --color-lx-mist: #F3F3F3;
+  --color-lx-red: #C8102E;
+  --color-lx-red-hover: #A50D26;
+  --color-lx-carbon: #121212;
+  --color-lx-line-dark: #2E2E2E;
+  --color-lx-line: #DCDCDC;
+  --color-lx-muted-dark: #A6A6A6;
+  --color-lx-ink-soft: #4A4A4A;
+  --color-lx-success: #1E7A46;
+  --color-lx-warning: #8A5A00;
+  --color-lx-black-rgb: 10 10 10;
+  --color-lx-white-rgb: 255 255 255;
+
   --color-portal-primary: #1F3B63;
   --color-portal-ink: #171717;
   --color-portal-background: #F5F5F7;

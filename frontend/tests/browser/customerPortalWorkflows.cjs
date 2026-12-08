@@ -30,30 +30,51 @@ async function run() {
     await page.getByLabel('Email hoặc tên đăng nhập').fill(username);
     await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Tạo tài khoản', exact: true }).click();
-    const hero = page.getByRole('heading', { name: /Tương lai.*chuyển động/ });
-    const homeMenu = page.getByRole('button', { name: 'Mở menu và tài khoản' });
-    const nav = page.getByRole('navigation', { name: 'Cổng khách hàng' });
+    const hero = page.getByRole('heading', { name: /future of mobility/i });
+    const header = page.locator('.lx-header');
+    const accountButton = header.getByRole('button', { name: 'Tài khoản', exact: true });
+    const menuButton = header.getByRole('button', { name: 'Mở menu' });
+    const catalogPages = new Set(['Khám phá xe', 'Danh mục và so sánh']);
+    // Opens a page from the account dropdown on desktop or the full-screen menu on smaller screens.
     async function openAccountPage(name) {
-      await homeMenu.click();
-      await nav.getByRole('button', { name, exact: true }).click();
+      const viaMenu = await menuButton.isVisible();
+      if (catalogPages.has(name)) {
+        if (viaMenu) {
+          await menuButton.click();
+          await page.getByRole('dialog', { name: 'Menu điều hướng' }).getByRole('button', { name: /^Khám phá xe/ }).click();
+        } else {
+          await header.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('button', { name: 'Khám phá xe', exact: true }).click();
+        }
+        return;
+      }
+      if (viaMenu) {
+        await menuButton.click();
+        const menu = page.getByRole('dialog', { name: 'Menu điều hướng' });
+        const label = name === 'Hội thoại' ? /^Tư vấn/ : new RegExp(`^${name}`);
+        await menu.getByRole('button', { name: label }).first().click();
+        return;
+      }
+      await accountButton.click();
+      await page.locator('#lx-account').getByRole('button', { name: new RegExp(`^${name}`) }).click();
+    }
+    async function goHome() {
+      await header.getByRole('link', { name: 'Trang chủ VinFast' }).click();
+      await hero.waitFor();
     }
     await hero.waitFor();
-    const header = page.locator('.vh-header');
     await header.evaluate((element) => { element.dataset.testSharedHeader = 'same'; });
-    await header.getByRole('button', { name: 'Tư vấn' }).click();
+    const mainNav = header.getByRole('navigation', { name: 'Điều hướng chính' });
+    await mainNav.getByRole('button', { name: 'Tư vấn' }).click();
     await page.getByRole('heading', { name: 'Hội thoại', exact: true }).waitFor();
     assert.equal(await header.getAttribute('data-test-shared-header'), 'same');
-    assert.equal(await header.getByRole('button', { name: 'Tư vấn' }).getAttribute('aria-current'), 'page');
+    assert.equal(await mainNav.getByRole('button', { name: 'Tư vấn' }).getAttribute('aria-current'), 'page');
     assert.equal(await page.locator('.cp-nav').count(), 0);
-    await header.getByRole('link', { name: 'Showroom', exact: true }).click();
-    await page.locator('#showroom').getByRole('heading', { name: 'Gặp chúng tôi.' }).waitFor();
-    await header.getByRole('link', { name: 'Trang chủ VinFast' }).click();
-    const lineup = page.locator('#dong-xe');
-    const cards = lineup.locator('.vh-car');
-    await lineup.getByRole('status').filter({ hasText: '6 mẫu xe' }).waitFor();
+    await mainNav.getByRole('button', { name: 'Showroom', exact: true }).click();
+    await page.locator('#showroom').getByRole('heading', { name: 'Showroom Portal QA' }).waitFor();
+    await goHome();
     const heroImage = page.getByRole('img', { name: 'VinFast VF 9', exact: true });
     await heroImage.waitFor();
-    await page.waitForFunction(() => document.querySelector('.vh-hero-media img')?.naturalWidth > 0);
+    await page.waitForFunction(() => document.querySelector('.lx-hero-frame[data-active] img')?.naturalWidth > 0);
     const heroTiming = await heroImage.evaluate((img) => {
       const entry = performance.getEntriesByName(img.currentSrc).findLast((item) => item.entryType === 'resource');
       return entry && { durationMs: Math.round(entry.duration), kib: Math.round(entry.decodedBodySize / 1024) };
@@ -61,55 +82,63 @@ async function run() {
     if (heroTiming) console.log('Local desktop hero image:', heroTiming);
     const spotlight = page.getByRole('region', { name: 'Xe điện nổi bật' });
     await spotlight.getByRole('button', { name: 'Ảnh tiếp theo' }).click();
-    await spotlight.getByRole('heading', { name: /Mỗi ngày.*một hành trình/ }).waitFor();
+    await spotlight.getByRole('heading', { name: /Chuẩn mực.*SUV điện/ }).waitFor();
     if (process.env.CUSTOMER_HOME_SCREENSHOTS) {
-      await page.waitForFunction(() => document.querySelector('.vh-hero-media img')?.naturalWidth > 0);
-      await page.screenshot({ path: `${process.env.CUSTOMER_HOME_SCREENSHOTS}/home-vf6.png` });
+      await page.waitForFunction(() => document.querySelector('.lx-hero-frame[data-active] img')?.naturalWidth > 0);
+      await page.screenshot({ path: `${process.env.CUSTOMER_HOME_SCREENSHOTS}/home-vf8.png` });
     }
-    await spotlight.getByRole('link', { name: 'Đặt lịch lái thử' }).click();
-    assert.equal(await page.getByLabel('Dòng xe', { exact: true }).inputValue(), 'VF 6');
-    await spotlight.getByRole('button', { name: 'Ảnh trước' }).click();
-    await hero.waitFor();
-    await page.getByRole('navigation', { name: 'Tìm hiểu VinFast' }).getByRole('button', { name: 'Khám phá xe' }).click();
-    await page.locator('#vh-mega').getByRole('button', { name: /VF 9/ }).waitFor();
+    await spotlight.getByRole('button', { name: 'Tìm hiểu thêm' }).click();
+    const detailHero = page.locator('.lx-detail-hero');
+    await detailHero.getByRole('heading', { name: /^VF 8/ }).waitFor();
+    await detailHero.getByRole('button', { name: 'Đặt lịch lái thử' }).click();
+    assert.equal(await page.getByLabel('Dòng xe', { exact: true }).inputValue(), 'VF 8');
+    await goHome();
+    await mainNav.getByRole('button', { name: 'Dòng xe' }).click();
+    await page.locator('#lx-models').getByRole('button', { name: /VF 9/ }).waitFor();
     if (process.env.CUSTOMER_HOME_SCREENSHOTS) {
       await page.screenshot({ path: `${process.env.CUSTOMER_HOME_SCREENSHOTS}/home-menu.png` });
     }
     await page.keyboard.press('Escape');
-    await page.locator('#vh-mega').waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: 'Tìm mẫu xe' }).click();
+    await page.locator('#lx-models').waitFor({ state: 'hidden' });
+    await header.getByRole('button', { name: 'Tìm mẫu xe' }).click();
     const searchDialog = page.getByRole('dialog', { name: 'Tìm mẫu xe' });
     await searchDialog.getByRole('searchbox').fill('vf6');
     assert.equal(await searchDialog.getByRole('listitem').count(), 1);
     await searchDialog.getByRole('button', { name: 'VF 6' }).click();
-    await page.getByRole('dialog', { name: 'VF 6' }).getByRole('button', { name: 'Đóng' }).click();
+    await detailHero.getByRole('heading', { name: 'VF 6' }).waitFor();
     assert.equal((await page.request.get(api(`${root}/vehicles`))).status(), 200);
-    await lineup.getByLabel('Số chỗ ngồi').selectOption('7');
-    await cards.getByRole('heading', { name: 'VF 9' }).waitFor();
-    assert.equal(await cards.count(), 1);
-    await cards.getByRole('button', { name: 'Xem chi tiết', exact: true }).click();
-    await page.getByRole('dialog', { name: 'VF 9' }).getByText('1.348.000.000', { exact: false }).waitFor();
-    await page.getByRole('dialog', { name: 'VF 9' }).getByRole('button', { name: 'Đóng' }).click();
-    await lineup.getByRole('button', { name: 'Xóa bộ lọc' }).click();
-    await page.locator('#cong-nghe').getByRole('button', { name: 'Pin và hệ thống sạc' }).click();
-    await page.locator('#cong-nghe').getByRole('link', { name: 'Tìm hiểu thêm' }).waitFor();
-    await page.locator('#showroom').getByRole('heading', { name: 'Showroom Portal QA' }).waitFor();
+    await openAccountPage('Khám phá xe');
+    const rows = page.locator('.lx-lineup-row');
+    await page.getByRole('group', { name: 'Phân khúc' }).getByRole('button', { name: 'Xe cao cấp' }).click();
+    await rows.getByRole('heading', { name: 'VF 9' }).waitFor();
+    await page.getByRole('textbox', { name: 'Tìm dòng xe' }).fill('VF 9');
+    assert.equal(await rows.count(), 1);
+    await rows.getByRole('button', { name: 'Xem chi tiết', exact: true }).click();
+    await page.locator('#thong-so').getByText('1.348.000.000', { exact: false }).first().waitFor();
+    await goHome();
+    await page.locator('#cong-nghe').getByRole('button', { name: 'Công nghệ pin' }).click();
+    await page.locator('#cong-nghe').getByRole('link', { name: 'Tìm trạm sạc' }).waitFor();
     for (const width of [1920, 1440, 1280, 1024, 768, 390, 375, 360]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => scrollTo(0, 0));
       const overflowing = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth ? [] : [
         `Viewport ${innerWidth}, document ${document.documentElement.scrollWidth}`,
-        ...[...document.querySelectorAll('.vh-home *')].filter((element) => {
+        ...[...document.querySelectorAll('.lx-home *')].filter((element) => {
           const rect = element.getBoundingClientRect();
-          return rect.right > innerWidth + 1 && rect.width > 0 && !element.closest('.vh-hero-media');
+          return rect.right > innerWidth + 1 && rect.width > 0 && !element.closest('.lx-hero-media, .lx-stage');
         }).slice(0, 8).map((element) => `${element.tagName}.${element.getAttribute('class')}:${Math.ceil(element.getBoundingClientRect().right)}`),
       ]);
       assert.deepEqual(overflowing, [], `Home overflow at ${width}`);
       if (process.env.CUSTOMER_HOME_SCREENSHOTS && [1440, 390].includes(width)) {
         await page.screenshot({ path: `${process.env.CUSTOMER_HOME_SCREENSHOTS}/home-${width}.png` });
       }
-      await homeMenu.click();
-      await page.getByRole('dialog', { name: 'Tài khoản và điều hướng' }).waitFor();
+      if (await menuButton.isVisible()) {
+        await menuButton.click();
+        await page.getByRole('dialog', { name: 'Menu điều hướng' }).waitFor();
+      } else {
+        await accountButton.click();
+        await page.locator('#lx-account').waitFor();
+      }
       await page.keyboard.press('Escape');
     }
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -131,10 +160,10 @@ async function run() {
     });
     await page.getByLabel('Ảnh đại diện').setInputFiles({ name: 'portal.png', mimeType: 'image/png', buffer: Buffer.from(avatar, 'base64') });
     await page.getByText('Đã cập nhật ảnh đại diện.').waitFor();
-    await header.locator('.vh-account-icon img').waitFor();
+    await header.locator('.lx-account-btn .lx-avatar img').waitFor();
     await openAccountPage('Danh mục và so sánh');
     await page.getByRole('textbox', { name: 'Tìm dòng xe' }).fill('VF 5');
-    const vehicle = page.locator('.cp-vehicle');
+    const vehicle = page.locator('.lx-lineup-row');
     assert.equal(await vehicle.count(), 1);
     await vehicle.getByRole('button', { name: 'Lưu VF 5' }).click();
     await vehicle.getByRole('button', { name: 'Bỏ lưu VF 5' }).waitFor();
@@ -144,22 +173,20 @@ async function run() {
     await page.getByRole('checkbox', { name: 'So sánh VF 3', exact: true }).check();
     await page.getByRole('checkbox', { name: 'So sánh VF 5', exact: true }).check();
     await page.getByRole('button', { name: 'So sánh (2/3)' }).click();
-    const comparison = page.getByRole('dialog', { name: 'So sánh dòng xe' });
-    await comparison.getByRole('table').waitFor();
+    const comparison = page.locator('.lx-compare');
+    await comparison.getByRole('region', { name: 'Bảng thông số so sánh' }).waitFor();
     if (process.env.CUSTOMER_HOME_SCREENSHOTS) {
       await page.screenshot({ path: `${process.env.CUSTOMER_HOME_SCREENSHOTS}/comparison-1440.png` });
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.ok(await comparison.getByRole('region').evaluate((element) => element.scrollWidth > element.clientWidth));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({ width: 1440, height: 900 });
     await comparison.getByRole('button', { name: 'Bỏ VF 3 khỏi so sánh' }).click();
-    assert.equal(await comparison.getByRole('columnheader').count(), 2);
-    await comparison.getByRole('button', { name: 'Đóng' }).click();
+    assert.equal(await comparison.locator('.lx-cmp-slot:not([data-empty])').count(), 1);
     await openAccountPage('Xe quan tâm');
     const showroomListPath = '**/api/v1/sales-copilot/customer/me/showrooms?*';
     await page.route(showroomListPath, route => route.fulfill({ json: [] }));
-    await page.getByRole('button', { name: 'Đặt lịch tư vấn', exact: true }).click();
+    await page.locator('.lx-lineup-row').getByRole('button', { name: 'Đặt lịch tư vấn', exact: true }).click();
     await page.getByRole('heading', { name: 'Chưa có showroom tiếp nhận' }).waitFor();
     assert.equal(await page.getByLabel('Showroom', { exact: true }).count(), 0);
     await page.unroute(showroomListPath);
@@ -187,7 +214,7 @@ async function run() {
     const customer = await (await page.request.get(api(`${root}/portal`))).json();
     const conversation = customer.conversations[0].id;
     assert.equal(customer.requests[0].kind, 'consultation');
-    await page.getByRole('button', { name: 'Nhắn tư vấn viên' }).click();
+    await page.getByRole('button', { name: 'Nhắn tư vấn viên', exact: true }).click();
     await page.getByRole('heading', { name: 'Tư vấn viên kiểm thử' }).waitFor();
     await page.getByRole('textbox', { name: 'Tin nhắn' }).fill('Tôi muốn lái thử VF 5.');
     await page.getByRole('button', { name: 'Gửi tin' }).click();
@@ -223,8 +250,9 @@ async function run() {
     await notifications.getByText('0 thông báo chưa đọc').waitFor();
     await notifications.getByRole('button', { name: 'Đóng' }).click();
 
-    await header.getByRole('link', { name: 'Trang chủ VinFast' }).click();
-    await page.locator('.vh-hero-actions').getByRole('link', { name: 'Đặt lịch lái thử' }).click();
+    await goHome();
+    await openAccountPage('Đặt lịch tư vấn');
+    await page.getByRole('group', { name: 'Loại lịch hẹn' }).getByRole('button', { name: 'Lái thử' }).click();
     await page.getByLabel('Dòng xe').selectOption('VF 7');
     await showroom.selectOption({ label: 'Showroom Portal QA' });
     await page.getByLabel('Ngày mong muốn').fill(process.env.CUSTOMER_BROWSER_DAY);
@@ -264,7 +292,7 @@ async function run() {
     for (const width of [1280, 1024, 768, 390, 375, 360]) {
       await page.setViewportSize({ width, height: 844 });
       for (const tab of ['Trang chủ', 'Danh mục và so sánh', 'Hội thoại', 'Lịch hẹn', 'Hồ sơ cá nhân']) {
-        if (tab === 'Trang chủ') await header.getByRole('link', { name: 'Trang chủ VinFast' }).click();
+        if (tab === 'Trang chủ') await goHome();
         else await openAccountPage(tab);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Overflow: ${tab} at ${width}`);
       }
@@ -281,19 +309,24 @@ async function run() {
     await hero.waitFor();
     await page.route('**/_next/image?*', (route) => {
       const url = new URL(route.request().url());
-      return url.searchParams.get('url') === '/vehicles/official/vf-9.webp' ? route.abort('failed') : route.continue();
+      return url.searchParams.get('url') === '/vehicles/user/vf9-dark.jpg' ? route.abort('failed') : route.continue();
     });
     await page.reload();
     await hero.waitFor();
     await page.waitForFunction(() => {
-      const image = document.querySelector('.vh-hero-media img');
+      const image = document.querySelector('.lx-hero-frame[data-active] img');
       return image?.currentSrc.includes('vf9.jpg') && image.naturalWidth > 0;
     });
-    await homeMenu.click();
-    await page.getByRole('button', { name: 'Đăng xuất' }).click();
+    if (await menuButton.isVisible()) {
+      await menuButton.click();
+      await page.getByRole('dialog', { name: 'Menu điều hướng' }).getByRole('button', { name: 'Đăng xuất' }).click();
+    } else {
+      await accountButton.click();
+      await page.locator('#lx-account').getByRole('button', { name: 'Đăng xuất' }).click();
+    }
     await page.getByRole('heading', { name: 'Đăng nhập' }).waitFor();
     assert.deepEqual(failures, []);
-    console.log('Customer portal passed real account creation, profile, vehicle search and favorites, realtime advisor chat and notifications, booking, rescheduling, cancellation and mobile overflow.');
+    console.log('Customer portal passed real account creation, profile, vehicle search, detail, comparison and favorites, realtime advisor chat and notifications, booking, rescheduling, cancellation and mobile overflow.');
   } catch (error) {
     const page = browser.contexts()[0]?.pages()[0];
     if (page && process.env.CUSTOMER_SCREENSHOT) await page.screenshot({ path: process.env.CUSTOMER_SCREENSHOT }).catch(() => {});
