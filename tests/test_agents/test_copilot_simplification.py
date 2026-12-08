@@ -4,10 +4,10 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from src.agents.copilot.nodes.answer import finalize_response, generate_answer
-from src.agents.copilot.nodes.verification import check_grounding
-from src.agents.copilot.state import Citation, CopilotResponse, GeneratedAnswer, Requirement
-from src.agents.copilot.tools import build_evidence_context
+from backend.app.agents.copilot.nodes.answer import finalize_response, generate_answer
+from backend.app.agents.copilot.nodes.verification import check_grounding
+from backend.app.agents.copilot.state import Citation, CopilotResponse, GeneratedAnswer, Requirement
+from backend.app.agents.copilot.tools import build_evidence_context
 
 
 def sample_hit():
@@ -65,7 +65,7 @@ async def test_generate_answer_renders_structured_citations():
             }
         ]
     )
-    with patch("src.agents.copilot.nodes.answer._invoke_json", new_callable=AsyncMock) as mock_invoke:
+    with patch("backend.app.agents.copilot.nodes.answer._invoke_json", new_callable=AsyncMock) as mock_invoke:
         mock_invoke.return_value = (generated, {"input_tokens": 100, "output_tokens": 50})
         res = await generate_answer(state)
         assert res["draft_answer"] == mock_text
@@ -85,8 +85,8 @@ async def test_finalize_response_attaches_citations_and_excerpt():
         "request_id": "a" * 32,
     }
 
-    from src.agents.copilot.state import StructuredGroundingReview
-    from src.agents.copilot.validation.structured import render_answer
+    from backend.app.agents.copilot.state import StructuredGroundingReview
+    from backend.app.agents.copilot.validation.structured import render_answer
     from tests.test_agents.test_copilot_agentic import checked
 
     state["requirements"] = [Requirement(requirement_id="R1", description="Giá VF 8")]
@@ -101,7 +101,7 @@ async def test_finalize_response_attaches_citations_and_excerpt():
     )
     state["draft_answer"] = render_answer(state["generated_answer"])
     state["resolved_date"] = "2026-10-13"
-    with patch("src.agents.copilot.nodes.verification._invoke_json", new_callable=AsyncMock) as invoke:
+    with patch("backend.app.agents.copilot.nodes.verification._invoke_json", new_callable=AsyncMock) as invoke:
         invoke.return_value = (StructuredGroundingReview(**checked(scope="VF 8")), {})
         state.update(await check_grounding(state))
     res = await finalize_response(state)
@@ -116,7 +116,7 @@ async def test_finalize_response_attaches_citations_and_excerpt():
 
 
 def test_build_product_insights_strictly_from_snapshot_citations():
-    from src.agents.copilot.insights import build_product_insights
+    from backend.app.agents.copilot.insights import build_product_insights
 
     # Empty citations returns empty insights
     assert build_product_insights({"product_models": ["VF 3"]}, "text", []) == []

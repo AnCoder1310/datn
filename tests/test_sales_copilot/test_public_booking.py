@@ -3,9 +3,9 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
-from src.api.sales_copilot import PublicTestDriveRequest, _record_test_drive
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.services.sales_agenda_service import SalesAgendaService
+from backend.app.api.sales_copilot import PublicTestDriveRequest, _record_test_drive
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.services.sales_agenda_service import SalesAgendaService
 
 
 @pytest.fixture
@@ -66,7 +66,7 @@ def test_public_booking_http_reports_validation_and_storage_failure(repo, monkey
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from src.api.sales_copilot import router
+    from backend.app.api.sales_copilot import router
 
     app = FastAPI()
     app.state.sales_copilot_repository = repo
@@ -103,7 +103,7 @@ def test_anonymous_http_response_hides_crm_ids(repo):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from src.api.sales_copilot import router
+    from backend.app.api.sales_copilot import router
 
     app = FastAPI()
     app.state.sales_copilot_repository = repo
@@ -125,7 +125,7 @@ def test_public_request_routes_to_qualified_advisor_in_selected_showroom(repo):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from src.api.sales_copilot import router
+    from backend.app.api.sales_copilot import router
 
     repo.ensure_schema()
     with repo.engine.begin() as connection:

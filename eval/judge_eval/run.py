@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from src.models.evaluation import CriterionStatus, CriterionType, ReviewStatus, SessionEvaluationResult
+from backend.app.models.evaluation import CriterionStatus, CriterionType, ReviewStatus, SessionEvaluationResult
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATASET = ROOT / "eval" / "datasets" / "judge_calibration.json"
@@ -24,7 +24,7 @@ SCENARIOS = ROOT / "data" / "scenarios" / "scenarios.json"
 CORPUS = ROOT / "data" / "knowledge" / "corpus.json"
 FAQ = ROOT / "data" / "knowledge" / "faq.json"
 ROLEPLAY_BENCHMARK = ROOT / "eval" / "datasets" / "roleplay_benchmark.json"
-EVALUATOR_PROMPT = ROOT / "src" / "agents" / "roleplay" / "prompts" / "evaluator.py"
+EVALUATOR_PROMPT = ROOT / "backend/app" / "agents" / "roleplay" / "prompts" / "evaluator.py"
 CRITERIA = tuple(item.value for item in CriterionType)
 PURPOSES = {"weak", "adequate", "strong", "factual_error", "partial"}
 PENDING = "PENDING_EXPERT_REVIEW"

@@ -2,16 +2,16 @@ from pathlib import Path
 
 import pytest
 
-from src.agents.roleplay.evaluator import (
+from backend.app.agents.roleplay.evaluator import (
     EvaluationDraft,
     EvaluationError,
     KnowledgeEvidence,
     RoleplayEvaluator,
 )
-from src.agents.roleplay.prompts import EVALUATOR_PROMPT_VERSION, EVALUATOR_SYSTEM_PROMPT
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import AdvisorFactualClaim, RoleplayMessage, RoleplayState, TerminationStatus
-from src.models.evaluation import CriterionType, ReviewStatus
+from backend.app.agents.roleplay.prompts import EVALUATOR_PROMPT_VERSION, EVALUATOR_SYSTEM_PROMPT
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import AdvisorFactualClaim, RoleplayMessage, RoleplayState, TerminationStatus
+from backend.app.models.evaluation import CriterionType, ReviewStatus
 
 SCENARIOS = Path("data/scenarios/scenarios.json")
 
@@ -514,8 +514,8 @@ async def test_no_policy_discussion_allows_unassessed_or_evidenced_missed_opport
 async def test_current_policy_context_uses_resolver_and_session_date(scenario, completed_state):
     from datetime import UTC, date, datetime
 
-    from src.agents.roleplay.contracts import PolicyExpectation
-    from src.integrations.practice_policy import ResolvedPolicy, ResolvedPolicySource
+    from backend.app.agents.roleplay.contracts import PolicyExpectation
+    from backend.app.integrations.practice_policy import ResolvedPolicy, ResolvedPolicySource
 
     expectation = PolicyExpectation(
         policy_id="current",
@@ -569,7 +569,7 @@ async def test_current_policy_context_uses_resolver_and_session_date(scenario, c
 
 
 def detailed_evaluation_output():
-    from src.agents.roleplay.rubric_checks import RUBRIC_CHECKS
+    from backend.app.agents.roleplay.rubric_checks import RUBRIC_CHECKS
 
     output = evaluation_output()
     customer = {"message_id": "customer-2", "quote": "Khoảng 180 km mỗi ngày."}

@@ -6,15 +6,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.agents.copilot import model_io, nodes
-from src.agents.copilot.graph import NODE_NAMES, copilot_agent
-from src.agents.copilot.nodes import evidence, planning, retrieval
-from src.agents.copilot.nodes._shared import can_regenerate
-from src.agents.copilot.nodes.guard import resolve_date
-from src.agents.copilot.runtime import CopilotDependencyError, RuntimeBudget
-from src.agents.copilot.state import GeneratedAnswer, Requirement, StructuredGroundingReview
-from src.agents.copilot.tools import build_evidence_context
-from src.config import get_settings
+from backend.app.agents.copilot import model_io, nodes
+from backend.app.agents.copilot.graph import NODE_NAMES, copilot_agent
+from backend.app.agents.copilot.nodes import evidence, planning, retrieval
+from backend.app.agents.copilot.nodes._shared import can_regenerate
+from backend.app.agents.copilot.nodes.guard import resolve_date
+from backend.app.agents.copilot.runtime import CopilotDependencyError, RuntimeBudget
+from backend.app.agents.copilot.state import GeneratedAnswer, Requirement, StructuredGroundingReview
+from backend.app.agents.copilot.tools import build_evidence_context
+from backend.app.config import get_settings
 
 
 def hit(index=1, model="VF 5", content="VF 5 có quãng đường 326 km NEDC."):
@@ -458,8 +458,8 @@ def test_regeneration_requires_remaining_budget():
 
 
 def test_policy_context_preserves_current_audience_conditions_without_expanding_other_audiences():
-    from src.agents.copilot.tools import BM25SearchEngine
-    from src.knowledge.schemas import ChunkMetadata, KnowledgeChunk
+    from backend.app.agents.copilot.tools import BM25SearchEngine
+    from backend.app.knowledge.schemas import ChunkMetadata, KnowledgeChunk
 
     engine = object.__new__(BM25SearchEngine)
     engine._chunks = []
@@ -506,7 +506,7 @@ async def test_missing_external_quote_preserves_partial_without_corpus_search(mo
 
 @pytest.mark.asyncio
 async def test_upstream_error_is_not_schema_repair_and_known_transient_retries_once(monkeypatch):
-    from src.services.provider_response import ProviderResponseError
+    from backend.app.services.provider_response import ProviderResponseError
 
     state = draft_state()
     scripted(monkeypatch, [ProviderResponseError({"code": 503}), generated()])
@@ -563,9 +563,9 @@ def test_requirement_canonicalizes_vf_variant_model_names():
 
 
 def test_intake_and_plan_handle_input_grounded_non_catalog_models(monkeypatch):
-    from src.agents.copilot.nodes.guard import _validate_intake
-    from src.agents.copilot.nodes.planning import validate_plan
-    from src.agents.copilot.state import IntakeDecision, PlannedSearch, SearchPlan, SearchRequest
+    from backend.app.agents.copilot.nodes.guard import _validate_intake
+    from backend.app.agents.copilot.nodes.planning import validate_plan
+    from backend.app.agents.copilot.state import IntakeDecision, PlannedSearch, SearchPlan, SearchRequest
 
     catalog = {
         "product_model": ["ALL", "VF 3", "VF 5", "VF 6", "VF 7", "VF 8", "VF 9"],

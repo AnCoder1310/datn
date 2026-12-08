@@ -16,6 +16,7 @@ async function voiceRequest(path, options = {}, responseType = 'json') {
 }
 
 export const practiceApi = {
+  getTrainingPlans: () => request('/practice/training-plans'),
   realtimeAvailability(sessionId) {
     return request(`/practice/${encodeURIComponent(sessionId)}/realtime`, { method: 'GET' });
   },

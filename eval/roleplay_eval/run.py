@@ -327,11 +327,11 @@ def _t5_model_context_checks(context: dict[str, Any], canary: str, persona_key: 
 
 
 def _runtime() -> tuple[Any, Any, Any, Any, Any, Any]:
-    from src.agents.roleplay.contracts import ScenarioContract
-    from src.agents.roleplay.customer_agent import CustomerAgent
-    from src.agents.roleplay.graph import RoleplayGraph, RoleplaySessionConflictError
-    from src.agents.roleplay.scenario_loader import ScenarioRepository
-    from src.agents.roleplay.turn_analyzer import TurnAnalyzer
+    from backend.app.agents.roleplay.contracts import ScenarioContract
+    from backend.app.agents.roleplay.customer_agent import CustomerAgent
+    from backend.app.agents.roleplay.graph import RoleplayGraph, RoleplaySessionConflictError
+    from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+    from backend.app.agents.roleplay.turn_analyzer import TurnAnalyzer
     return ScenarioContract, CustomerAgent, RoleplayGraph, RoleplaySessionConflictError, ScenarioRepository, TurnAnalyzer
 
 
@@ -558,11 +558,11 @@ async def _factual_checks(case: dict[str, Any], state: Any | None, graph: Any | 
         diagnostics.append({"reason": "POST_FINISH_EVALUATION_NOT_AVAILABLE", "detail": "A complete active checkpoint and graph finish boundary are required."})
         return factual_observation_checks(case, raw, None, {}), diagnostics
     try:
-        from src.integrations.practice_knowledge import RetrievalKnowledgeEvidenceProvider
-        from src.knowledge.retrieval_service import get_retrieval_service
-        from src.agents.roleplay.scenario_loader import ScenarioRepository
-        from src.agents.roleplay.evaluator import RoleplayEvaluator
-        from src.integrations.practice_runtime import SharedLLMEvaluationModel
+        from backend.app.integrations.practice_knowledge import RetrievalKnowledgeEvidenceProvider
+        from backend.app.knowledge.retrieval_service import get_retrieval_service
+        from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+        from backend.app.agents.roleplay.evaluator import RoleplayEvaluator
+        from backend.app.integrations.practice_runtime import SharedLLMEvaluationModel
 
         class RecordingRetriever:
             def __init__(self, inner: Any) -> None:
@@ -686,7 +686,7 @@ async def run_live_standard(case: dict[str, Any], run_id: str, *, stop_on_termin
     final: Any | None = None
     try:
         _, CustomerAgent, RoleplayGraph, ConflictError, Repository, TurnAnalyzer = _runtime()
-        from src.integrations.practice_runtime import SharedLLMCustomerModel, SharedLLMTurnAnalysisModel
+        from backend.app.integrations.practice_runtime import SharedLLMCustomerModel, SharedLLMTurnAnalysisModel
         graph = RoleplayGraph(Repository(SCENARIOS), TurnAnalyzer(SharedLLMTurnAnalysisModel()),
                              CustomerAgent(SharedLLMCustomerModel()), MemoryCheckpoint())
         session_id = f"{run_id}:{case['case_id']}"
@@ -749,8 +749,8 @@ async def run_live_t5(case: dict[str, Any], run_id: str) -> dict[str, Any]:
     states: dict[int, dict[str, Any]] = {}
     try:
         ScenarioContract, CustomerAgent, RoleplayGraph, _, Repository, TurnAnalyzer = _runtime()
-        from src.agents.roleplay.state import RoleplayState
-        from src.integrations.practice_runtime import SharedLLMCustomerModel, SharedLLMTurnAnalysisModel
+        from backend.app.agents.roleplay.state import RoleplayState
+        from backend.app.integrations.practice_runtime import SharedLLMCustomerModel, SharedLLMTurnAnalysisModel
 
         base_repository = Repository(SCENARIOS)
         base = base_repository.get(case["scenario_id"])

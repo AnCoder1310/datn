@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from eval.metrics import policy_version_correctness, recall_at_k, retrieval_hit_rate
 from eval.runner import (
+    DEFAULT_REPORTS_DIR,
     build_parser,
     ensure_index_ready,
     load_corpus_by_id,
@@ -41,31 +43,30 @@ async def execute(args: Any) -> tuple[str, str, int]:
     if args.repeat < 1 or args.top_k < 1:
         raise ValueError("--repeat and --top-k must be positive")
 
-    from src.agents.copilot.intent_router import extract_models
-    from src.knowledge.retrieval_service import get_retrieval_service
+    from backend.app.agents.copilot.tools import BM25SearchEngine, DenseSearchEngine, reciprocal_rank_fusion
+    from backend.app.knowledge.retrieval_service import get_retrieval_service
 
     retriever = get_retrieval_service()
     index_config = ensure_index_ready(retriever)
+    dense = DenseSearchEngine()
+    bm25 = BM25SearchEngine()
 
     def observe(case: dict[str, Any]) -> dict[str, Any]:
-        product_model, _competitor_model = extract_models(case["query"])
         target_date = date.fromisoformat(case["target_date"]) if case["target_date"] else None
-        chunks = retriever.retrieve(
-            query=case["query"],
-            product_model=product_model,
-            target_date=target_date,
-            top_k=args.top_k,
+        search = {"query": case["query"], "target_date": target_date, "top_k": args.top_k}
+        hits = reciprocal_rank_fusion(
+            dense.search(**search), bm25.search(**search), top_k=args.top_k, target_date=target_date,
         )
         return {
-            "product_model_filter": product_model,
-            "retrieved_document_ids": [chunk.document_id for chunk in chunks],
+            "product_model_filter": None,
+            "retrieved_document_ids": [hit["document_id"] for hit in hits],
             "retrieved": [
                 {
-                    "chunk_id": chunk.chunk_id,
-                    "document_id": chunk.document_id,
-                    "metadata": chunk.metadata.model_dump(mode="json"),
+                    "chunk_id": hit["chunk_id"],
+                    "document_id": hit["document_id"],
+                    "metadata": retriever.vector_store.get_by_id(hit["chunk_id"]).metadata.model_dump(mode="json"),
                 }
-                for chunk in chunks
+                for hit in hits
             ],
         }
 
@@ -80,7 +81,7 @@ async def execute(args: Any) -> tuple[str, str, int]:
     results = await run_cases(cases, observe, score_case, repeat=args.repeat)
     config = {
         **index_config,
-        "retrieval_interface": "src.knowledge.retrieval_service.get_retrieval_service().retrieve",
+        "retrieval_interface": "DenseSearchEngine + BM25SearchEngine + reciprocal_rank_fusion (single unfiltered query)",
         "top_k": args.top_k,
         "repeat": args.repeat,
         "selected_groups": args.group,
@@ -91,12 +92,14 @@ async def execute(args: Any) -> tuple[str, str, int]:
         benchmark_version=dataset["benchmark_version"],
         per_case_results=results,
         execution_config=config,
+        reports_dir=getattr(args, "reports_dir", DEFAULT_REPORTS_DIR),
     )
     return str(result_path), str(failed_path), sum(not result["passed"] for result in results)
 
 
 def main() -> int:
     parser = build_parser("Run Gate 3 retrieval evaluation against the real retrieval service", allow_top_k=True)
+    parser.add_argument("--reports-dir", type=Path, default=DEFAULT_REPORTS_DIR)
     args = parser.parse_args()
     try:
         result_path, failed_path, failure_count = asyncio.run(execute(args))

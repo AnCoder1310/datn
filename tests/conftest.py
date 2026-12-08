@@ -11,7 +11,7 @@ for _k in ['MODEL_NAME', 'OPENROUTER_MODEL_NAME', 'PRACTICE_JUDGE_MODEL', 'EMBED
 previous_embedding_provider = os.environ.get("EMBEDDING_PROVIDER")
 os.environ["EMBEDDING_PROVIDER"] = "hash"
 
-from src.main import app  # noqa: E402
+from backend.app.main import app  # noqa: E402
 
 if previous_embedding_provider is None:
     os.environ.pop("EMBEDDING_PROVIDER")

@@ -7,8 +7,8 @@ import httpx
 import pytest
 from sqlalchemy import select, update
 
-from src.integrations.copilot_sessions import SQLCopilotSessionsRepository
-from src.services import copilot_query
+from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository
+from backend.app.services import copilot_query
 from tests.test_sales_copilot import test_customer_lookup as customer_lookup
 
 final_response = customer_lookup.final_response

@@ -4,15 +4,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.agents.copilot.runtime import CopilotAdmission
-from src.agents.copilot.state import Citation, CopilotResponse, ProductInsight
-from src.api.copilot import current_copilot_user
-from src.config import get_settings
-from src.integrations.copilot_sessions import (
+from backend.app.agents.copilot.runtime import CopilotAdmission
+from backend.app.agents.copilot.state import Citation, CopilotResponse, ProductInsight
+from backend.app.api.copilot import current_copilot_user
+from backend.app.config import get_settings
+from backend.app.integrations.copilot_sessions import (
     SQLCopilotSessionsRepository,
 )
-from src.knowledge.index_readiness import load_snapshot
-from src.main import app
+from backend.app.knowledge.index_readiness import load_snapshot
+from backend.app.main import app
 
 
 @pytest.fixture
@@ -70,7 +70,7 @@ async def test_sessions_list_empty_and_created(client, sessions, owner, monkeypa
             )
         }
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", mock_graph)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", mock_graph)
 
     # 2. Query 1
     post_resp = await client.post(
@@ -160,13 +160,13 @@ async def test_multi_turn_conversation_appends_messages_correctly(client, sessio
         }
 
     # Turn 1
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", mock_graph_turn1)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", mock_graph_turn1)
     t1_resp = await client.post("/api/v1/copilot/query", json={"query": "VF 3 giá bao nhiêu?"})
     assert t1_resp.status_code == 200
     session_id = t1_resp.json()["session_id"]
 
     # Turn 2
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", mock_graph_turn2)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", mock_graph_turn2)
     t2_resp = await client.post(
         "/api/v1/copilot/query",
         json={"query": "Quãng đường của nó là bao nhiêu?", "session_id": session_id},
@@ -202,7 +202,7 @@ async def test_session_isolation_between_different_users(client, sessions, owner
             )
         }
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", mock_graph)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", mock_graph)
 
     # User 1 creates session
     owner.user_id = "user-alice"

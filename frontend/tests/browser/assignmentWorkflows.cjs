@@ -50,7 +50,9 @@ async function run() {
     await queue.waitFor();
     assert.match(await intake.textContent(), /4 \/ 4/);
     await queue.getByRole('button', { name: 'Lịch sử phân công' }).click();
-    await page.getByRole('heading', { name: 'Lịch sử phân công · Khách vào hàng chờ' }).waitFor();
+    const history = page.getByRole('dialog', { name: 'Lịch sử phân công · Khách vào hàng chờ' });
+    await history.getByRole('listitem').getByText('Vào hàng chờ', { exact: true }).waitFor();
+    assert.ok(await history.locator('time').first().getAttribute('datetime'));
     await page.keyboard.press('Escape');
     await changeCapacity(8);
     await queue.getByRole('combobox').selectOption({ label: advisor });
@@ -81,8 +83,8 @@ async function run() {
     await editor.getByRole('button', { name: 'Lưu khách hàng' }).click();
     await customerRow.getByText('0900000021').waitFor();
     await customerRow.getByRole('button', { name: 'Bàn giao', exact: true }).click();
-    const transfer = page.getByRole('dialog', { name: 'Bàn giao khách hàng · Đỗ Khách kiểm thử' });
-    await transfer.getByText('Chưa có tư vấn viên khác có thể tiếp nhận khách hàng này.').waitFor();
+    const transfer = page.getByRole('dialog', { name: 'Bàn giao khách hàng', exact: true });
+    await transfer.getByText('Chưa có tư vấn viên khác đủ điều kiện tiếp nhận khách hàng này.').waitFor();
     await transfer.getByRole('button', { name: 'Đóng', exact: true }).click();
     await directory.getByLabel('Tất cả showroom').selectOption(showroom.id);
     await directory.getByRole('searchbox').fill('do khach');

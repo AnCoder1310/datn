@@ -9,11 +9,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.pool import StaticPool
 
-from src.api.sales_copilot import get_current_user, router
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.models.auth import AuthenticatedUser
-from src.models.sales_copilot import CustomerProfileSnapshot, LeadStatus
-from src.services.sales_conversation_service import SalesConversationService
+from backend.app.api.sales_copilot import get_current_user, router
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.models.auth import AuthenticatedUser
+from backend.app.models.sales_copilot import CustomerProfileSnapshot, LeadStatus
+from backend.app.services.sales_conversation_service import SalesConversationService
 
 
 @pytest.fixture
@@ -327,7 +327,7 @@ def test_bounded_message_pages_and_old_sources_remain_scoped_to_conversation(wor
 
 
 def test_profile_confirmation_survives_analysis_and_reaches_list_and_lookup(workspace):
-    from src.services.customer_lookup_context import build_customer_context
+    from backend.app.services.customer_lookup_context import build_customer_context
 
     repo, service, client = workspace
     customer, conversation = make_conversation(repo)

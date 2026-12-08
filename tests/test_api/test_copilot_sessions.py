@@ -6,17 +6,17 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import update
 
-from src.agents.copilot.runtime import CopilotAdmission
-from src.agents.copilot.state import CopilotResponse
-from src.api.copilot import current_copilot_user
-from src.config import get_settings
-from src.integrations.copilot_sessions import (
+from backend.app.agents.copilot.runtime import CopilotAdmission
+from backend.app.agents.copilot.state import CopilotResponse
+from backend.app.api.copilot import current_copilot_user
+from backend.app.config import get_settings
+from backend.app.integrations.copilot_sessions import (
     CopilotSessionConflictError,
     CopilotSessionNotFoundError,
     SQLCopilotSessionsRepository,
 )
-from src.knowledge.index_readiness import load_snapshot
-from src.main import app
+from backend.app.knowledge.index_readiness import load_snapshot
+from backend.app.main import app
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ async def test_follow_up_passes_owned_history_and_context(client, sessions, owne
             )
         }
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", graph)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", graph)
     first = await client.post(
         "/api/v1/copilot/query", json={"query": "Chuẩn bị cuộc gọi", "customer_context": "Khách có gara"}
     )
@@ -83,7 +83,7 @@ async def test_follow_up_passes_owned_history_and_context(client, sessions, owne
 
 @pytest.mark.asyncio
 async def test_provider_failure_is_503_and_does_not_save_dialogue(client, sessions, owner, monkeypatch):
-    from src.agents.copilot.nodes import CopilotDependencyError
+    from backend.app.agents.copilot.nodes import CopilotDependencyError
 
     session_id = "a" * 32
     sessions.save(session_id, owner.user_id, [], "", None)
@@ -91,7 +91,7 @@ async def test_provider_failure_is_503_and_does_not_save_dialogue(client, sessio
     async def broken(state, **kwargs):
         raise CopilotDependencyError("generation unavailable")
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", broken)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", broken)
     result = await client.post("/api/v1/copilot/query", json={"query": "VF 5?", "session_id": session_id})
     assert result.status_code == 503
     assert sessions.load(session_id, owner.user_id)["history"] == []
@@ -129,7 +129,7 @@ async def test_sql_dependency_failure_is_503(client, sessions, owner, monkeypatc
         }
 
     monkeypatch.setattr(sessions, operation, unavailable)
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", graph)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", graph)
     result = await client.post("/api/v1/copilot/query", json={"query": "VF 5?", "session_id": session_id})
     assert result.status_code == 503
     assert app.state.copilot_admission.active == {}
@@ -148,7 +148,7 @@ async def test_conflicting_http_turn_does_not_overwrite_newer_history(client, se
             )
         }
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", concurrent_graph)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", concurrent_graph)
     response = await client.post("/api/v1/copilot/query", json={"query": "VF 5?", "session_id": session_id})
     assert response.status_code == 409
     assert sessions.load(session_id, owner.user_id)["history"][0]["content"] == "newer turn"
@@ -169,13 +169,13 @@ async def test_invalid_input_is_rejected_before_graph_execution(client, owner, p
     async def forbidden(state, **kwargs):
         raise AssertionError("graph must not run")
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", forbidden)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", forbidden)
     assert (await client.post("/api/v1/copilot/query", json=payload)).status_code == 422
 
 
 @pytest.mark.asyncio
 async def test_blocked_turn_never_saves_query_or_customer_context(client, sessions, owner, monkeypatch):
-    from src.agents.copilot.state import FALLBACK_ANSWERS
+    from backend.app.agents.copilot.state import FALLBACK_ANSWERS
 
     async def blocked(state, **kwargs):
         return {
@@ -184,7 +184,7 @@ async def test_blocked_turn_never_saves_query_or_customer_context(client, sessio
             )
         }
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", blocked)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", blocked)
     result = await client.post(
         "/api/v1/copilot/query", json={"query": "injected", "customer_context": "secret context"}
     )
@@ -202,7 +202,7 @@ async def test_blocked_turn_never_saves_query_or_customer_context(client, sessio
 
 @pytest.mark.asyncio
 async def test_readiness_failure_is_503_before_retrieval(client, sessions, owner, monkeypatch):
-    from src.knowledge.index_readiness import IndexNotReadyError
+    from backend.app.knowledge.index_readiness import IndexNotReadyError
 
     def broken():
         raise IndexNotReadyError("changed checksum")

@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart LR
-  A[Advisor browser] --> UI[React / Vite]
+  A[Advisor browser] --> UI[Next.js / React]
   M[Manager browser] --> UI
   UI -->|REST + session cookie| API[FastAPI]
   API --> AUTH[Auth service]

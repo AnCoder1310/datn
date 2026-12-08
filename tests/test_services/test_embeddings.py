@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_openai import OpenAIEmbeddings
 
-from src.services import llm
+from backend.app.services import llm
 
 
 def test_openrouter_embeddings_use_openrouter_key_and_endpoint(monkeypatch):

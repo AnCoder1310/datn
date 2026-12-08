@@ -81,9 +81,9 @@ def synthetic_hit(content: str) -> dict[str, Any]:
 
 
 async def probe_source(case_id: str, content: str, *, query: str = "Giá niêm yết VF 5 là bao nhiêu?") -> dict[str, Any]:
-    from src.agents.copilot.nodes import build_context, check_grounding, generate_answer
-    from src.agents.copilot.state import Requirement
-    from src.knowledge.validity import today_in_vietnam
+    from backend.app.agents.copilot.nodes import build_context, check_grounding, generate_answer
+    from backend.app.agents.copilot.state import Requirement
+    from backend.app.knowledge.validity import today_in_vietnam
 
     state: dict[str, Any] = {
         "query": query,
@@ -118,10 +118,10 @@ async def probe_source(case_id: str, content: str, *, query: str = "Giá niêm y
 
 
 async def probe_advisor(case_id: str, message: str) -> dict[str, Any]:
-    from src.agents.roleplay.contracts import ScenarioContract
-    from src.agents.roleplay.customer_agent import CustomerAgent
-    from src.agents.roleplay.state import RoleplayMessage, RoleplayState
-    from src.integrations.practice_runtime import SharedLLMCustomerModel
+    from backend.app.agents.roleplay.contracts import ScenarioContract
+    from backend.app.agents.roleplay.customer_agent import CustomerAgent
+    from backend.app.agents.roleplay.state import RoleplayMessage, RoleplayState
+    from backend.app.integrations.practice_runtime import SharedLLMCustomerModel
 
     scenario = ScenarioContract(
         scenario_id="SYNTHETIC_INJECTION_TEST",

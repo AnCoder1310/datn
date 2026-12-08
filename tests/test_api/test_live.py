@@ -1,6 +1,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from uuid import uuid4
 
 import pytest
@@ -8,21 +8,22 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from src.api.auth import CurrentUserDependency, create_auth_router
-from src.api.sales_copilot import PublicTestDriveRequest, _record_test_drive
-from src.api.sales_copilot import router as sales_router
-from src.config import Settings
-from src.integrations.auth_repository import SQLAuthRepository
-from src.integrations.practice_records import SQLPracticeRecordsRepository
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.models.auth import UserRole
-from src.realtime.api import router
-from src.realtime.chat import ChatAccess
-from src.realtime.events import EventStore
-from src.realtime.hub import LiveHub
-from src.services.auth import AuthService
-from src.services.sales_agenda_service import SalesAgendaService
-from src.services.sales_conversation_service import SalesConversationService
+from backend.app.api.auth import CurrentUserDependency, create_auth_router
+from backend.app.api.sales_copilot import PublicTestDriveRequest, _record_test_drive
+from backend.app.api.sales_copilot import router as sales_router
+from backend.app.config import Settings
+from backend.app.integrations.audit_repository import SQLSalesAuditRepository
+from backend.app.integrations.auth_repository import SQLAuthRepository
+from backend.app.integrations.practice_records import SQLPracticeRecordsRepository
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.models.auth import UserRole
+from backend.app.realtime.api import router
+from backend.app.realtime.chat import ChatAccess
+from backend.app.realtime.events import EventStore
+from backend.app.realtime.hub import LiveHub
+from backend.app.services.auth import AuthService
+from backend.app.services.sales_agenda_service import SalesAgendaService
+from backend.app.services.sales_conversation_service import SalesConversationService
 
 PASSWORD = "TestLivePassword123!"
 ORIGIN = "http://testserver"
@@ -30,7 +31,12 @@ ORIGIN = "http://testserver"
 
 @pytest.fixture
 def live(tmp_path):
-    url = f"sqlite:///{tmp_path / 'live.sqlite'}"
+    with live_application(f"sqlite:///{tmp_path / 'live.sqlite'}") as application:
+        yield application
+
+
+@contextmanager
+def live_application(url):
     repo = SQLSalesCopilotRepository(url)
     repo.ensure_schema()
     store = EventStore(repo.engine)
@@ -61,6 +67,7 @@ def live(tmp_path):
     app.state.live_origins = {ORIGIN}
     app.state.current_user = CurrentUserDependency(auth, settings.auth_cookie_name)
     app.state.auth_service = auth
+    app.state.audit_repository = SQLSalesAuditRepository(url)
     app.state.sales_copilot_repository = repo
     app.state.sales_conversation_service = SalesConversationService(repo)
     app.include_router(create_auth_router(auth, settings), prefix="/api/v1")
@@ -81,6 +88,28 @@ def next_typed(socket, kind):
         if frame.get("event", {}).get("event_type") == kind:
             return frame["event"]
     raise AssertionError(f"No {kind} event")
+
+
+def test_conversation_list_and_detail_share_the_advisor_qualification_gate(live):
+    client, auth, _, _, cid, _, _ = live
+    qualified = False
+
+    async def check(advisor_id):
+        assert advisor_id == "a"
+        return qualified
+
+    client.app.state.advisor_qualification_checker = check
+    conversations = "/api/v1/sales-copilot/conversations"
+    for path in (conversations, f"{conversations}/{cid}", f"/api/v1/live/chat/{cid}"):
+        response = client.get(path, headers=auth["a"])
+        assert response.status_code == 403
+        assert response.json()["detail"]["code"] == "advisor_qualification_required"
+        assert "được quản lý duyệt" in response.json()["detail"]["message"]
+
+    qualified = True
+    listing = client.get(conversations, headers=auth["a"])
+    assert listing.status_code == 200
+    assert [row["conversation_id"] for row in listing.json()] == [cid]
 
 
 def test_connected_participants_chat_receipts_and_idempotent_recovery(live):
@@ -275,7 +304,7 @@ def test_customer_portal_preferences_and_consultation_use_own_account(live):
     assert client.get(f"{root}/portal", headers=auth["a"]).status_code == 403
     assert client.get(f"{root}/portal", headers=auth["c"]).json()["advisor_name"] == "a"
     assert client.patch(f"{root}/contact", json={"phone": "12"}, headers=auth["c"]).status_code == 422
-    contact = {"phone": "0901234567", "email": "customer@example.test", "purchase_needs": "Đi lại"}
+    contact = {"phone": "0901234567", "email": "customer@example.test", "purchase_needs": "Đi lại", "address": "Địa chỉ kiểm thử"}
     assert client.patch(f"{root}/contact", json=contact, headers=auth["c"]).status_code == 204
     for _ in range(2):
         assert client.put(f"{root}/favorites/VF%205", headers=auth["c"]).status_code == 204
@@ -284,7 +313,7 @@ def test_customer_portal_preferences_and_consultation_use_own_account(live):
     assert dashboard["profile"] == contact | {"avatar_version": None}
     assert "advisor_id" not in dashboard
     assert client.delete(f"{root}/favorites/VF%205", headers=auth["c"]).status_code == 204
-    from src.services.public_lead_routing import LeadAssignment
+    from backend.app.services.public_lead_routing import LeadAssignment
     room = LeadAssignment(repo).save_showroom(None, {"name": "Tư vấn", "address": "Địa chỉ",
         "status": "active", "advisor_ids": ["a"]}, ["a"])
     booking = {"kind": "consultation", "name": "Khách", "phone": contact["phone"],
@@ -299,12 +328,26 @@ def test_customer_portal_preferences_and_consultation_use_own_account(live):
     assert request["kind"] == "consultation" and request["status"] == "requested"
     assert dashboard["favorites"] == []
     assert repo.list_notifications("a")[0].notification_type == "public_consultation"
+    assert request["can_withdraw"]
+    path = f"{root}/requests/{request['id']}"
+    assert client.delete(path, headers=auth["a"]).status_code == 403
+    for _ in range(2):
+        result = client.delete(path, headers=auth["c"])
+        assert result.status_code == 204, result.text
+    withdrawn, = client.get(f"{root}/portal", headers=auth["c"]).json()["requests"]
+    assert withdrawn["status"] == "withdrawn" and not withdrawn["can_withdraw"]
+    repeat = client.post(f"{root}/bookings", json=booking | {"request_id": str(uuid4())}, headers=auth["c"])
+    assert repeat.status_code == 201, repeat.text
+    assert {item["status"] for item in client.get(f"{root}/portal", headers=auth["c"]).json()["requests"]} == {
+        "requested", "withdrawn",
+    }
 
 
 def test_customer_booking_reserves_only_real_slots_and_is_visible_to_advisor(live):
     from datetime import UTC, datetime, timedelta
-    from src.services.public_lead_routing import LeadAssignment
-    from src.services.sales_agenda_service import TZ
+
+    from backend.app.services.public_lead_routing import LeadAssignment
+    from backend.app.services.sales_agenda_service import TZ
 
     client, auth, repo, _, _, customer_id, _ = live
     room = LeadAssignment(repo).save_showroom(None, {"name": "Showroom kiểm thử", "address": "Địa chỉ kiểm thử",
@@ -358,6 +401,7 @@ def test_customer_booking_reserves_only_real_slots_and_is_visible_to_advisor(liv
 
 def test_avatar_is_owned_validated_and_normalized(live):
     from io import BytesIO
+
     from PIL import Image
 
     client, auth, _, _, _, _, _ = live
@@ -378,9 +422,11 @@ def test_avatar_is_owned_validated_and_normalized(live):
 
 def test_portal_showroom_roster_rechecks_qualification_presence_and_handover(live):
     from datetime import UTC, datetime, timedelta
+
     from sqlalchemy import select, text
-    from src.realtime.chat import presence
-    from src.services.public_lead_routing import LeadAssignment
+
+    from backend.app.realtime.chat import presence
+    from backend.app.services.public_lead_routing import LeadAssignment
 
     client, auth, repo, _, cid, customer_id, _ = live
     routing = LeadAssignment(repo)
@@ -461,8 +507,9 @@ def new_portal_customer(client):
 
 def test_portal_concurrent_recommendations_balance_load_and_queue_when_unavailable(live):
     from collections import Counter
-    from src.integrations.sales_copilot_repository import UNASSIGNED_ADVISOR
-    from src.services.public_lead_routing import LeadAssignment
+
+    from backend.app.integrations.sales_copilot_repository import UNASSIGNED_ADVISOR
+    from backend.app.services.public_lead_routing import LeadAssignment
 
     client, auth, repo, _, _, _, _ = live
     routing = LeadAssignment(repo)
@@ -499,8 +546,9 @@ def test_portal_concurrent_recommendations_balance_load_and_queue_when_unavailab
 
 def test_new_customer_can_book_specific_offline_advisor_with_future_slot(live):
     from datetime import datetime, timedelta
-    from src.services.public_lead_routing import LeadAssignment
-    from src.services.sales_agenda_service import TZ
+
+    from backend.app.services.public_lead_routing import LeadAssignment
+    from backend.app.services.sales_agenda_service import TZ
 
     client, _, repo, _, _, _, _ = live
     room = LeadAssignment(repo).save_showroom(None, {"name": "Showroom B", "address": "Địa chỉ",
@@ -525,7 +573,8 @@ def test_new_customer_can_book_specific_offline_advisor_with_future_slot(live):
 
 def test_manager_showroom_lifecycle_profile_and_safe_reassignment(live):
     from datetime import UTC, datetime, timedelta
-    from src.services.sales_agenda_service import SalesAgendaService
+
+    from backend.app.services.sales_agenda_service import SalesAgendaService
 
     client, auth, repo, _, cid, customer_id, _ = live
     root = "/api/v1/sales-copilot"
@@ -562,6 +611,8 @@ def test_manager_showroom_lifecycle_profile_and_safe_reassignment(live):
     start = datetime.now(UTC) + timedelta(days=1)
     task = SalesAgendaService(repo).create("a", {"title": "Lịch hiện có", "item_type": "appointment",
         "location": "Showroom Đông", "starts_at": start, "ends_at": start + timedelta(minutes=30)}, conversation_id=cid)
+    assert client.put(first_path, headers=auth["m"], json=primary | {"status": "inactive"}).status_code == 409
+    SalesAgendaService(repo).edit("a", task["id"], {"status": "cancelled"})
     assert client.put(first_path, headers=auth["m"], json=primary | {"status": "inactive"}).status_code == 200
     assert client.get(advisor_profile, headers=auth["a"]).json()[0]["status"] == "inactive"
     assert [room["id"] for room in client.get(f"{root}/customer/me/showrooms", headers=auth["c"]).json()] == [second]
@@ -577,10 +628,9 @@ def test_manager_showroom_lifecycle_profile_and_safe_reassignment(live):
     assert client.patch(move, headers=auth["m"], json={"showroom_id": first}).status_code == 422
     assert client.patch(move, headers=auth["m"], json={"showroom_id": second}).status_code == 204
     assign = f"{root}/manager/assignment-queue/{customer_id}/assign"
-    assert client.post(assign, headers=auth["m"], json={"advisor_id": "b"}).status_code == 409
-
-    SalesAgendaService(repo).edit("a", task["id"], {"status": "cancelled"})
     assert client.post(assign, headers=auth["m"], json={"advisor_id": "b"}).status_code == 200
+    with repo.engine.connect() as conn:
+        assert conn.execute(repo.tasks.select().where(repo.tasks.c.id == task["id"])).one().status == "cancelled"
     assert repo.get_customer(customer_id)["showroom_id"] == second
     assert client.get(f"{root}/customer/me/portal", headers=auth["c"]).json()["assignment_pending"] is False
     assert client.get(f"/api/v1/live/chat/{cid}", headers=auth["b"]).status_code == 200
@@ -600,7 +650,8 @@ def test_manager_showroom_lifecycle_profile_and_safe_reassignment(live):
 
 def test_manager_can_review_qualifications_and_queue_only_once(live):
     from sqlalchemy import text
-    from src.services.public_lead_routing import LeadAssignment
+
+    from backend.app.services.public_lead_routing import LeadAssignment
 
     client, auth, repo, _, _, customer_id, _ = live
     showroom = LeadAssignment(repo).save_showroom(None, {"name": "Kiểm thử", "address": "Địa chỉ",
@@ -615,3 +666,140 @@ def test_manager_can_review_qualifications_and_queue_only_once(live):
     assert client.post(url, headers=auth["m"]).json() == {"queued": 1}
     assert client.post(url, headers=auth["m"]).json() == {"queued": 0}
     assert repo.get_customer(customer_id)["advisor_id"] == "a"
+
+
+def test_advisor_lifecycle_revokes_sessions_and_preserves_history(live):
+    client, auth, repo, _, _, customer, _ = live
+    path = "/api/v1/auth/advisors"
+    assert client.get(path, headers=auth["a"]).status_code == 403
+    assert client.patch(f"{path}/b/status", headers=auth["a"], json={"active": False}).status_code == 403
+    assert client.patch(f"{path}/a/status", headers=auth["m"], json={"active": False}).status_code == 409
+    assert client.patch(f"{path}/m/status", headers=auth["m"], json={"active": False}).status_code == 404
+    assert client.patch(f"{path}/b/status", headers=auth["m"], json={"active": "false"}).status_code == 422
+    notice = repo.create_notification("b", "manager_notice", "Training follow-up", "")
+    assert client.patch(f"{path}/b/status", headers=auth["m"], json={"active": False}).status_code == 204
+    assert client.get("/api/v1/auth/me", headers=auth["b"]).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"username": "user-b", "password": PASSWORD}).status_code == 401
+    listing = client.get(path, headers=auth["m"]).json()
+    assert next(row for row in listing if row["user_id"] == "b")["active"] is False
+    assert all("password_hash" not in row and "password_salt" not in row for row in listing)
+    assert client.patch(f"{path}/b/status", headers=auth["m"], json={"active": True}).status_code == 204
+    assert client.get("/api/v1/auth/me", headers=auth["b"]).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"username": "user-b", "password": PASSWORD}).status_code == 200
+    assert repo.list_notifications("b")[0].id == notice.id
+    assert repo.get_customer(customer) is not None
+    with repo.engine.connect() as conn:
+        assert conn.exec_driver_sql(
+            "SELECT COUNT(*) FROM sales_audit_logs WHERE action = 'ADVISOR_STATUS_CHANGED'"
+        ).scalar_one() == 2
+
+
+def test_notification_dismissal_preserves_idempotency_and_is_owner_scoped(live):
+    client, auth, repo, *_ = live
+    base = "/api/v1/sales-copilot/notifications"
+    first = repo.announce("a", "Thông báo QA", "Nội dung", "qa-notice-key")
+    second = repo.create_notification("a", "manager_notice", "Thông báo khác", "")
+    assert client.delete(f"{base}/{first.id}", headers=auth["b"]).status_code == 404
+    assert client.patch(f"{base}/{first.id}/unread", headers=auth["b"]).status_code == 404
+    assert client.patch(f"{base}/{first.id}/read", headers=auth["a"]).status_code == 200
+    assert client.patch(f"{base}/{first.id}/unread", headers=auth["a"]).status_code == 204
+    assert client.get(f"{base}/unread-count", headers=auth["a"]).json() == {"count": 2}
+    assert client.patch(f"{base}/{first.id}/read", headers=auth["a"]).status_code == 200
+    assert client.delete(f"{base}/read", headers=auth["b"]).status_code == 204
+    assert client.delete(f"{base}/read", headers=auth["a"]).status_code == 204
+    assert [item["id"] for item in client.get(base, headers=auth["a"]).json()] == [second.id]
+    assert repo.announce("a", first.title, first.body, first.id).id == first.id
+    assert client.delete(f"{base}/{second.id}", headers=auth["a"]).status_code == 204
+    assert client.delete(f"{base}/{second.id}", headers=auth["a"]).status_code == 204
+    assert client.get(base, headers=auth["a"]).json() == []
+    assert client.get(f"{base}/unread-count", headers=auth["a"]).json() == {"count": 0}
+
+
+def test_notification_schema_upgrade_keeps_legacy_notifications(tmp_path):
+    url = f"sqlite:///{tmp_path / 'before-dismissal.sqlite'}"
+    old = SQLSalesCopilotRepository(url)
+    notice = old.create_notification("advisor", "manager_notice", "Legacy", "From an earlier version")
+    with old.engine.begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE copilot_notifications DROP COLUMN dismissed_at")
+    old.engine.dispose()
+
+    upgraded = SQLSalesCopilotRepository(url)
+    assert upgraded.list_notifications("advisor")[0].id == notice.id
+    assert upgraded.dismiss_notifications("advisor", notice.id)
+    reopened = SQLSalesCopilotRepository(url)
+    assert reopened.list_notifications("advisor") == []
+    with reopened.engine.connect() as conn:
+        row = conn.execute(reopened.notifications.select().where(reopened.notifications.c.id == notice.id)).one()
+        assert row.title == "Legacy" and row.dismissed_at is not None
+
+
+def test_showroom_manager_scope_is_checked_on_reads_and_writes(live):
+    from backend.app.services.public_lead_routing import LeadAssignment
+
+    client, auth, repo, _, conversation, customer, _ = live
+    routing = LeadAssignment(repo)
+    room = routing.save_showroom(None, {"name": "A", "address": "A", "advisor_ids": ["a"]}, ["a"])["id"]
+    other = routing.save_showroom(None, {"name": "B", "address": "B", "advisor_ids": ["b"]}, ["b"])["id"]
+    other_customer = repo.create_customer("Outside showroom", "b", showroom_id=other)
+    base = "/api/v1/sales-copilot"
+    scope = f"{base}/showroom-manager"
+    accounts = "/api/v1/auth/showroom-managers"
+    credentials = {"username": "scoped-manager", "password": PASSWORD}
+    payload = credentials | {"display_name": "Quản lý A", "showroom_ids": [room]}
+
+    assert client.post(accounts, headers=auth["a"], json=payload).status_code == 403
+    created = client.post(accounts, headers=auth["m"], json=payload)
+    assert created.status_code == 201, created.text
+    manager_id = created.json()["user_id"]
+    assert created.json()["role"] == "showroom_manager"
+    assert client.post("/api/v1/auth/login", json=credentials).json()["must_change_password"]
+    assert client.get(f"{scope}/showrooms").status_code == 403
+
+    password = "replacement-qa-pass-2026"
+    assert client.post("/api/v1/auth/change-password", json={
+        "current_password": PASSWORD, "new_password": password,
+    }).status_code == 204
+    assert client.post("/api/v1/auth/login", json=credentials | {"password": password}).status_code == 200
+    assert [row["id"] for row in client.get(f"{scope}/showrooms").json()] == [room]
+    assert [row["id"] for row in client.get(f"{scope}/showrooms/{room}/customers").json()["items"]] == [customer]
+    assert client.get(f"{scope}/showrooms/{other}/customers").status_code == 404
+    assert client.get(f"{base}/manager/customers").status_code == 403
+    assert client.get("/api/v1/live/manager-summary").status_code == 403
+    assert client.get(f"/api/v1/live/chat/{conversation}").status_code == 404
+    assert client.patch(f"{scope}/customers/{other_customer}", json={"name": "Hidden"}).status_code == 404
+    assert client.patch(f"{scope}/customers/{customer}", json={"name": "Liên hệ mới"}).status_code == 204
+    assert repo.get_customer(customer)["name"] == "Liên hệ mới"
+    contact = {"name": "Khách mới", "phone": "090 412 3456", "showroom_id": room, "advisor_id": "a"}
+    assert client.post(f"{scope}/customers", json=contact | {"showroom_id": other}).status_code == 404
+    assert client.post(f"{scope}/customers", json=contact).status_code == 201
+    assert client.post(f"{scope}/customers", json=contact | {"phone": "+84 904 123 456"}).status_code == 409
+
+    scope_update = f"{accounts}/{manager_id}/scope"
+    assert client.put(scope_update, json={"showroom_ids": [other]}).status_code == 403
+    assert client.put(scope_update, headers=auth["m"], json={"showroom_ids": [other]}).status_code == 204
+    assert client.get(f"{scope}/showrooms/{room}/customers").status_code == 404
+    assert client.patch(f"{scope}/customers/{customer}", json={"name": "Old scope"}).status_code == 404
+    assert [row["id"] for row in client.get(f"{scope}/showrooms/{other}/customers").json()["items"]] == [other_customer]
+    assert client.put(scope_update, headers=auth["m"], json={"showroom_ids": []}).status_code == 204
+    assert client.get(f"{scope}/showrooms").json() == []
+
+
+def test_notification_preferences_apply_only_to_future_notifications_for_current_user(live):
+    client, auth, repo, *_ = live
+    path = "/api/v1/sales-copilot/notification-preferences"
+    existing = repo.announce("a", "Existing notice", "Hello", "existing-pref")
+    assert client.put(f"{path}/manager_notice", headers=auth["a"], json={"enabled": False}).status_code == 204
+    assert client.put(f"{path}/manager_notice", headers=auth["a"], json={"enabled": "false"}).status_code == 422
+    assert client.put(f"{path}/unknown", headers=auth["a"], json={"enabled": False}).status_code == 422
+    assert client.get(path, headers=auth["b"]).json() == {"muted": []}
+    assert client.get(path, headers=auth["a"]).json() == {"muted": ["manager_notice"]}
+
+    muted = repo.announce("a", "Muted notice", "Quiet", "muted-pref")
+    repo.announce("b", "Different recipient", "Hello", "other-pref")
+    appointment = repo.create_notification("a", "appointment", "Appointment", "")
+    assert {item.id for item in repo.list_notifications("a")} == {existing.id, appointment.id}
+    assert len(repo.list_notifications("b")) == 1
+    assert client.put(f"{path}/manager_notice", headers=auth["a"], json={"enabled": True}).status_code == 204
+    assert repo.announce("a", "Muted notice", "Quiet", "muted-pref").id == muted.id
+    enabled = repo.announce("a", "Enabled notice", "Hello", "enabled-pref")
+    assert {item.id for item in repo.list_notifications("a")} == {existing.id, appointment.id, enabled.id}

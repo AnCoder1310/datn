@@ -6,8 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.qa.customer_workspace_fixture import app, conv, customer, messages, repo  # noqa: E402
-from src.models.sales_copilot import CustomerFact, CustomerProfileSnapshot  # noqa: E402
-from src.services.sales_copilot_analyzer import SalesCopilotAnalyzer  # noqa: E402
+from backend.app.models.sales_copilot import CustomerFact, CustomerProfileSnapshot  # noqa: E402
+from backend.app.services.sales_copilot_analyzer import SalesCopilotAnalyzer  # noqa: E402
 
 fact = CustomerFact(field="usage_purpose", value="Đi làm", verification_status="inferred",
                     source_message_ids=[messages[0].id])

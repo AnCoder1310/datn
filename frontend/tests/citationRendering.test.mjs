@@ -1,15 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), cacheDir: '.tmp/vite-ssr-tests', server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error' });
-const { CustomerKnowledgeTool } = await server.ssrLoadModule('/src/components/copilot/customerWorkspace/CustomerKnowledgeTool.jsx');
-const { renderInlineWithCitations } = await server.ssrLoadModule('/src/components/copilot/markdownRenderer.jsx');
-const { groupCitations } = await server.ssrLoadModule('/src/components/copilot/citationGroups.js');
-test.after(() => server.close());
+import { CustomerKnowledgeTool } from '../src/components/copilot/customerWorkspace/CustomerKnowledgeTool.jsx';
+import { renderInlineWithCitations } from '../src/components/copilot/markdownRenderer.jsx';
+import { groupCitations } from '../src/components/copilot/citationGroups.js';
 const sources = [1, 2, 3, 4].map((number) => ({ citation_id: `C${number}`, document_id: 'price', title: 'Chính sách giá', version: '1', effective_from: '2026-01-01', content: `Đoạn ${number}` }));
 
 test('four chunks display as one document and one inline badge per reference cluster', () => {

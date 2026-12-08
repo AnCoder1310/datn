@@ -14,12 +14,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from src.agents.roleplay.evaluator import KnowledgeEvidence, RoleplayEvaluator
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import AdvisorFactualClaim, RoleplayMessage, RoleplayState, TerminationStatus
-from src.config import get_settings
-from src.integrations.practice_runtime import SharedLLMEvaluationModel
-from src.services.llm import get_llm
+from backend.app.agents.roleplay.evaluator import KnowledgeEvidence, RoleplayEvaluator
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import AdvisorFactualClaim, RoleplayMessage, RoleplayState, TerminationStatus
+from backend.app.config import get_settings
+from backend.app.integrations.practice_runtime import SharedLLMEvaluationModel
+from backend.app.services.llm import get_llm
 
 from .run import (
     DEFAULT_DATASET,

@@ -5,14 +5,42 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from cryptography.fernet import Fernet
-from pydantic import SecretStr
+from pydantic import AnyHttpUrl, SecretStr
 
-from src.config import get_settings
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.models.customer_intelligence import DraftAnswer
-from src.services.customer_pii import CustomerPII
-from src.services.sales_conversation_service import SalesConversationService
-from src.services.sales_copilot_assistant import SalesCopilotAssistant
+from backend.app.config import get_settings
+from backend.app.integrations.customer_intelligence_store import AnalysisConflictError
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.models.customer_intelligence import DraftAnswer
+from backend.app.services.customer_pii import CustomerModelError, CustomerPII, PIIUnavailableError
+from backend.app.services.local_voice_models import LocalDialogue
+from backend.app.services.sales_conversation_service import SalesConversationService
+from backend.app.services.sales_copilot_assistant import DraftKnowledgeError, SalesCopilotAssistant
+from tests.test_api.test_live import live  # noqa: F401
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "message"),
+    [
+        (AnalysisConflictError("Chưa có tin nhắn mới."), 409, "Chưa có tin nhắn mới"),
+        (PIIUnavailableError("internal"), 503, "xử lý an toàn dữ liệu khách hàng"),
+        (DraftKnowledgeError("Không truy xuất được kho tri thức."), 503, "kho tri thức"),
+        (CustomerModelError("internal"), 503, "Bản đã lưu vẫn được giữ"),
+        (RuntimeError("internal"), 500, "Chưa thể lưu bản nháp"),
+    ],
+)
+def test_draft_endpoint_distinguishes_conflicts_and_service_failures(live, failure, status, message):  # noqa: F811
+    client, auth, _, _, conversation_id, *_ = live
+    generate = AsyncMock(side_effect=failure)
+    client.app.state.sales_copilot_assistant = SimpleNamespace(generate_message_draft=generate)
+    response = client.post(
+        f"/api/v1/sales-copilot/conversations/{conversation_id}/draft?force=true",
+        headers=auth["a"],
+    )
+    assert response.status_code == status
+    detail = response.json()["detail"]
+    assert message in detail
+    assert "internal" not in detail
+    generate.assert_awaited_once_with(conversation_id, "a", force=True)
 
 
 @pytest.fixture
@@ -32,7 +60,7 @@ async def test_request_draft_uses_confirmed_profile_and_original_cursor(conversa
     repo, customer, conv = conversation
     repo.save_profile_override(conv, "budget_vnd", 500000000, "sales")
     retrieval = SimpleNamespace(retrieve=lambda query, **_: [])
-    monkeypatch.setattr("src.services.sales_copilot_assistant.get_retrieval_service", lambda: retrieval)
+    monkeypatch.setattr("backend.app.services.sales_copilot_assistant.get_retrieval_service", lambda: retrieval)
     seen = []
 
     async def ask(self, system, payload, schema):
@@ -61,11 +89,11 @@ async def test_draft_retrieval_receives_masked_query_and_failure_saves_nothing(c
         raise RuntimeError("Unavailable")
 
     monkeypatch.setattr(
-        "src.services.sales_copilot_assistant.get_retrieval_service", lambda: SimpleNamespace(retrieve=retrieve)
+        "backend.app.services.sales_copilot_assistant.get_retrieval_service", lambda: SimpleNamespace(retrieve=retrieve)
     )
     model = AsyncMock()
     monkeypatch.setattr(CustomerPII, "ask", model)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(DraftKnowledgeError):
         await SalesCopilotAssistant(repo).generate_message_draft(conv, "sales")
     assert queries and "0912345678" not in queries[0]
     assert "[SDT_1]" in queries[0]
@@ -96,7 +124,7 @@ async def test_request_uses_full_current_customer_turn_and_ignores_system_messag
         repo.add_message(conv, "system", "Thông báo hệ thống.")
     retrieval = Mock(return_value=[])
     monkeypatch.setattr(
-        "src.services.sales_copilot_assistant.get_retrieval_service", lambda: SimpleNamespace(retrieve=retrieval)
+        "backend.app.services.sales_copilot_assistant.get_retrieval_service", lambda: SimpleNamespace(retrieve=retrieval)
     )
 
     async def ask(self, system, payload, schema):
@@ -120,7 +148,7 @@ async def test_already_answered_customer_does_not_trigger_retrieval(conversation
     repo.add_message(conv, "sales", "Dạ em sẽ kiểm tra rồi báo lại ạ.")
     repo.add_message(conv, "system", "Đã cập nhật hồ sơ.")
     retrieval = Mock()
-    monkeypatch.setattr("src.services.sales_copilot_assistant.get_retrieval_service", retrieval)
+    monkeypatch.setattr("backend.app.services.sales_copilot_assistant.get_retrieval_service", retrieval)
     with pytest.raises(ValueError, match="Chưa có tin nhắn mới từ khách hàng"):
         await SalesCopilotAssistant(repo).generate_message_draft(conv, "sales")
     retrieval.assert_not_called()
@@ -132,7 +160,7 @@ async def test_model_failure_preserves_existing_draft(conversation, monkeypatch)
     old = {"text": "Bản nháp trước đó", "based_on_message_seq": 1}
     repo.save_recommendation_or_draft(conv, "draft", old)
     retrieval = SimpleNamespace(retrieve=lambda query, **_: [])
-    monkeypatch.setattr("src.services.sales_copilot_assistant.get_retrieval_service", lambda: retrieval)
+    monkeypatch.setattr("backend.app.services.sales_copilot_assistant.get_retrieval_service", lambda: retrieval)
     monkeypatch.setattr(CustomerPII, "ask", AsyncMock(side_effect=ValueError("Không thể xử lý dữ liệu khách lúc này.")))
     with pytest.raises(ValueError, match="Không thể xử lý dữ liệu khách lúc này"):
         await SalesCopilotAssistant(repo).generate_message_draft(conv, "sales")
@@ -140,13 +168,33 @@ async def test_model_failure_preserves_existing_draft(conversation, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_older_generation_cannot_overwrite_a_newer_draft(conversation, monkeypatch):
-    from src.integrations.customer_intelligence_store import AnalysisConflictError
+async def test_local_draft_fallback_masks_customer_messages_and_saves_private_draft(conversation, monkeypatch):
+    repo, _, conv = conversation
+    settings = get_settings()
+    monkeypatch.setattr(settings, "practice_call_backend", "local")
+    monkeypatch.setattr(settings, "local_voice_dialogue_url", AnyHttpUrl("http://127.0.0.1:11434"))
+    retrieval = SimpleNamespace(retrieve=lambda query, **_: [])
+    monkeypatch.setattr("backend.app.services.sales_copilot_assistant.get_retrieval_service", lambda: retrieval)
+    monkeypatch.setattr(CustomerPII, "ask", AsyncMock(side_effect=CustomerModelError("Gateway offline")))
+    local = AsyncMock(return_value=DraftAnswer(text="Dạ, em sẽ kiểm tra thông tin về VF 6 rồi gửi lại."))
+    monkeypatch.setattr(LocalDialogue, "structured_chat", local)
 
+    response = await SalesCopilotAssistant(repo).generate_message_draft(conv, "sales", force=True)
+
+    local.assert_awaited_once()
+    _, messages = local.await_args.args
+    assert "0912345678" not in messages[1]["content"]
+    assert "[SDT_1]" in messages[1]["content"]
+    assert repo.get_latest_recommendation(conv, "draft")["text"] == response.text
+    assert len(repo.list_messages(conv)) == 1
+
+
+@pytest.mark.asyncio
+async def test_older_generation_cannot_overwrite_a_newer_draft(conversation, monkeypatch):
     repo, _, conv = conversation
     newer = {"text": "Bản nháp cho lượt mới", "based_on_message_seq": 2}
     retrieval = SimpleNamespace(retrieve=lambda query, **_: [])
-    monkeypatch.setattr("src.services.sales_copilot_assistant.get_retrieval_service", lambda: retrieval)
+    monkeypatch.setattr("backend.app.services.sales_copilot_assistant.get_retrieval_service", lambda: retrieval)
 
     async def respond_after_new_draft(*args):
         repo.add_message(conv, "customer", "Còn một câu hỏi nữa")

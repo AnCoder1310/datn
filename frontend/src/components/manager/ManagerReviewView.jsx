@@ -15,6 +15,7 @@ import { ManagerAccountsView } from "./ManagerAccountsView";
 import { ManagerScenariosView } from "./ManagerScenariosView";
 import { ManagerAuditView } from "./ManagerAuditView";
 import { ManagerShowroomsView } from "./ManagerShowroomsView";
+import { ManagerKnowledgeView } from "./ManagerKnowledgeView";
 import { DataTable } from "../common/DataTable";
 import { useTableQuery } from "../common/useTableQuery";
 import { ManagerDashboard } from "./ManagerDashboard";
@@ -68,7 +69,8 @@ function HistoryTable({ advisorNames, scenarioNames, onOpenReview, refreshToken 
       filters={[{ id: 'advisor_id', label: 'Tất cả tư vấn viên', options: options(advisorNames) },
         { id: 'scenario_id', label: 'Tất cả kịch bản', options: options(scenarioNames) },
         { id: 'status', label: 'Tất cả trạng thái', options: statuses }]}
-      remote={{ controls, total: load.data?.total_items || 0 }} />
+      remote={{ controls, total: load.data?.total_items || 0,
+        fetchPage: async page => (await managerApi.getAttemptPage(page)).items }} />
   </section>;
 }
 
@@ -162,6 +164,7 @@ export function ManagerReviewView({ currentUser, onLogout, notificationButton, t
         {activeTab === "showrooms" && <ManagerShowroomsView />}
         {activeTab === "scenarios" && <ManagerScenariosView onScenariosChanged={scenariosLoad.reload} />}
         {activeTab === "audit" && <ManagerAuditView />}
+        {activeTab === "knowledge" && <ManagerKnowledgeView />}
         {activeTab === "dashboard" && (
           <ManagerDashboard
             queue={queue}

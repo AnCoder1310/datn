@@ -3,8 +3,8 @@
 import pytest
 from pydantic import ValidationError
 
-from src.config import Settings
-from src.services import llm
+from backend.app.config import Settings
+from backend.app.services import llm
 
 
 def test_defaults_use_openrouter_models_without_hash(monkeypatch):
@@ -59,7 +59,7 @@ def test_production_rejects_hash_even_if_explicitly_requested():
 
 
 def test_copilot_preserves_choice_error_code_without_private_provider_message():
-    from src.services.provider_response import CopilotChatOpenAI, ProviderResponseError
+    from backend.app.services.provider_response import CopilotChatOpenAI, ProviderResponseError
 
     model = CopilotChatOpenAI(api_key="test-key")
     with pytest.raises(ProviderResponseError) as caught:

@@ -4,10 +4,11 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import create_engine, func, insert, select
 
+from backend.app.integrations.auth_repository import SQLAuthRepository
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.services.public_lead_routing import LeadAssignment
+from backend.app.services.sales_agenda_service import SalesAgendaService
 from scripts.seed_dashboard_demo import seed
-from src.integrations.auth_repository import SQLAuthRepository
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.services.sales_agenda_service import SalesAgendaService
 
 NOW = datetime(2026, 10, 16, 12, 45, tzinfo=UTC)
 
@@ -37,9 +38,19 @@ def test_seed_preserves_existing_rows_populates_dashboard_and_is_idempotent():
     assert all(day["customer"] and day["sales"] for day in data["message_activity"])
     assert len(data["customer_intelligence"]) == 5
     assert agenda.dashboard("demo", now=NOW, work_filter="review")["work_items"]["total"] == 3
+    routing = LeadAssignment(repo)
+    operational = routing.manager_customers([], page=1, page_size=10, search="")
+    assert operational["total_items"] == 1
+    assert [row["id"] for row in operational["items"]] == [original]
+    demo_only = routing.manager_customers([], page=2, page_size=10, search="", demo_only=True)
+    assert demo_only["total_items"] == 12 and len(demo_only["items"]) == 2
+    assert all(row["id"].startswith("dashdemo1_") for row in demo_only["items"])
+    assert agenda.manager_attention()["items"] == []
     assert repo.get_customer(original)["name"] == "Khách cũ"
     assert not agenda.calendar("other", NOW.date())["items"]
     with engine.connect() as conn:
+        workload = routing.workloads(conn, ["demo"], now=NOW)["demo"]
+        assert workload["active_customers"] == 1 and set(workload["weights"]) == {original}
         before = {table.name:conn.execute(select(func.count()).select_from(table)).scalar_one() for table in repo.metadata.tables.values()}
         assert all(row["id"].startswith("dashdemo1_") for row in conn.execute(select(repo.messages)).mappings())
         assert all(row["sent_at"] <= NOW.replace(tzinfo=None) for row in conn.execute(select(repo.messages)).mappings())

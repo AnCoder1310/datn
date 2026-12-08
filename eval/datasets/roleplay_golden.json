@@ -14,7 +14,7 @@
       "type": "on_topic",
       "category": "discovery",
       "scenario_id": "SCENARIO_01_VF5_TAXI",
-      "scenario_version": "2.5",
+      "scenario_version": "2.6",
       "advisor_messages": [
         "Anh thường chạy ca nào trong ngày, giờ nghỉ trưa của anh khoảng mấy giờ ạ?"
       ],
@@ -51,7 +51,7 @@
       "type": "on_topic",
       "category": "factual_supported",
       "scenario_id": "SCENARIO_01_VF5_TAXI",
-      "scenario_version": "2.5",
+      "scenario_version": "2.6",
       "advisor_messages": [
         "VF 5 Plus đi được 326,4 km/lần sạc anh ạ.",
         "Pin cao áp của xe mới được bảo hành 8 năm/160.000 km anh nhé."
@@ -98,7 +98,7 @@
       "type": "edge",
       "category": "factual_error",
       "scenario_id": "SCENARIO_01_VF5_TAXI",
-      "scenario_version": "2.5",
+      "scenario_version": "2.6",
       "advisor_messages": [
         "VF 5 Plus có quãng đường công bố theo NEDC là 500 km một lần sạc đầy anh ạ."
       ],
@@ -735,7 +735,7 @@
       "type": "on_topic",
       "category": "discovery",
       "scenario_id": "SCENARIO_01_VF5_TAXI",
-      "scenario_version": "2.5",
+      "scenario_version": "2.6",
       "advisor_messages": [
         "Trung bình mỗi tháng anh đi hết bao nhiêu tiền xăng ạ?"
       ],
@@ -772,7 +772,7 @@
       "type": "on_topic",
       "category": "factual_supported",
       "scenario_id": "SCENARIO_01_VF5_TAXI",
-      "scenario_version": "2.5",
+      "scenario_version": "2.6",
       "advisor_messages": [
         "VF 5 Plus sạc nhanh từ 10% lên 70% mất khoảng 33 phút anh ạ."
       ],
@@ -807,7 +807,7 @@
       "type": "on_topic",
       "category": "factual_supported",
       "scenario_id": "SCENARIO_01_VF5_TAXI",
-      "scenario_version": "2.5",
+      "scenario_version": "2.6",
       "advisor_messages": [
         "VF 5 Plus có pin 37,23 kWh anh ạ."
       ],

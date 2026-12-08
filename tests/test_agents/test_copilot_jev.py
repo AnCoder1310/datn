@@ -6,10 +6,10 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from src.agents.copilot import jev
-from src.agents.copilot.nodes import evidence
-from src.agents.copilot.state import Requirement
-from src.config import get_settings
+from backend.app.agents.copilot import jev
+from backend.app.agents.copilot.nodes import evidence
+from backend.app.agents.copilot.state import Requirement
+from backend.app.config import get_settings
 
 
 def hit(cid, **extra):

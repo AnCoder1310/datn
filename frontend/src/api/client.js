@@ -1,4 +1,5 @@
 const API_BASE = '/api/v1';
+export const SESSION_REJECTED_EVENT = 'ai-sale:session-rejected';
 
 export class ApiError extends Error {
   constructor(message, status = 500, detail = null, code = null) {
@@ -47,6 +48,10 @@ export async function request(endpoint, options = {}) {
         // Some proxies return plain-text errors.
       }
       const message = typeof detail === 'string' ? detail : detail?.message || 'Dữ liệu gửi lên chưa hợp lệ.';
+      if (response.status === 401 && !url.startsWith(`${API_BASE}/auth/`) && !controller.signal.aborted
+          && typeof window !== 'undefined') {
+        window.dispatchEvent(new Event(SESSION_REJECTED_EVENT));
+      }
       throw new ApiError(message || `Yêu cầu thất bại (${response.status}).`, response.status, detail, code);
     }
 

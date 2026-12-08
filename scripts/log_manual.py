@@ -19,13 +19,19 @@ Examples:
   # Quick interactive mode
   python scripts/log_manual.py
 """
+import argparse
 import json
 import os
-import sys
 import subprocess
-import argparse
-from datetime import datetime, timezone, timedelta
+import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.log_hook import private_log_file  # noqa: E402
+from backend.app.security import redact_credentials, redact_log_entry  # noqa: E402
 
 VN_TZ = timezone(timedelta(hours=7))
 
@@ -76,13 +82,14 @@ def main():
     else:
         tool, model, prompt, result = interactive_mode()
 
+    tool, prompt, result = (redact_credentials(value) for value in (tool, prompt, result))
     ts = datetime.now(VN_TZ).isoformat()
 
     student = git("git config user.email")
     if not student:
         student = os.environ.get("USERNAME", os.environ.get("USER", "unknown"))
         print(f"[log] ⚠️  git email not set! Using fallback: {student}", file=sys.stderr)
-        print(f"[log] Run: git config user.email \"your@vinuni.edu.vn\"", file=sys.stderr)
+        print('[log] Run: git config user.email "your@vinuni.edu.vn"', file=sys.stderr)
 
     entry = {
         "ts": ts,
@@ -102,8 +109,8 @@ def main():
     log_dir.mkdir(exist_ok=True)
     log_file = log_dir / "session.jsonl"
 
-    with open(log_file, "a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    with open(log_file, "a", encoding="utf-8", opener=private_log_file) as f:
+        f.write(json.dumps(redact_log_entry(entry), ensure_ascii=False) + "\n")
 
     print(f"\n[log] ✅ Logged: [{tool}] {prompt[:80]}")
     print(f"[log] 📁 Saved to: {log_file}")

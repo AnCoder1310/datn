@@ -1,5 +1,6 @@
 """Booking and hold races against a real app and a temporary SQL database."""
 
+import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, time, timedelta
 from threading import Barrier
@@ -9,10 +10,10 @@ import pytest
 from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from src.services.advisor_availability import TZ, check_suggested_appointments
-from src.services.public_lead_routing import LeadAssignment
-from src.services.sales_agenda_service import SalesAgendaService
-from tests.test_api.test_live import live, new_portal_customer  # noqa: F401
+from backend.app.services.advisor_availability import TZ, check_suggested_appointments
+from backend.app.services.public_lead_routing import LeadAssignment
+from backend.app.services.sales_agenda_service import SalesAgendaService
+from tests.test_api.test_live import live, live_application, new_portal_customer  # noqa: F401
 from tests.test_sales_copilot.test_lead_assignment import crm  # noqa: F401
 
 ROOT = "/api/v1/sales-copilot"
@@ -20,8 +21,12 @@ PORTAL = f"{ROOT}/customer/me"
 
 
 @pytest.fixture
-def schedule(live):
-    client, auth, repo, *_ = live
+def schedule(live):  # noqa: F811
+    return seed_schedule(live)
+
+
+def seed_schedule(application):
+    client, auth, repo, *_ = application
     room = LeadAssignment(repo).save_showroom(None, {
         "name": "VinFast Vinh", "address": "Vinh", "status": "active", "advisor_ids": ["a"],
     }, ["a"])["id"]
@@ -44,7 +49,7 @@ def booking(room, start, *, kind="consultation", hold_id=None):
     }
 
 
-def test_two_customers_same_advisor_same_time_only_one_booking(schedule):
+def assert_booking_race_has_one_winner(schedule):
     client, auth, repo, room, start = schedule
     customers = [(auth["c"], "consultation"), (new_portal_customer(client), "test_drive")]
     barrier = Barrier(2)
@@ -62,6 +67,18 @@ def test_two_customers_same_advisor_same_time_only_one_booking(schedule):
     assert datetime.fromisoformat(failed["alternatives"][0]["starts_at"]) == start + timedelta(minutes=30)
     with repo.engine.connect() as conn:
         assert len(repo.appointment_blocks(conn, "a", start, start + timedelta(minutes=30))) == 1
+
+
+def test_two_customers_same_advisor_same_time_only_one_booking(schedule):
+    assert_booking_race_has_one_winner(schedule)
+
+
+def test_postgres_booking_race():
+    url = os.getenv("VINFAST_TEST_APPLICATION_DATABASE_URL")
+    if not url:
+        pytest.skip("Supply an empty disposable PostgreSQL database for the application fixture.")
+    with live_application(url) as application:
+        assert_booking_race_has_one_winner(seed_schedule(application))
 
 
 def test_hold_blocks_other_customer_and_advisor_then_expires_or_releases(schedule):
@@ -172,7 +189,7 @@ def test_advisor_and_portal_respect_shifts_leave_and_half_open_intervals(schedul
     assert start in slots and leave_start not in slots and leave_start + timedelta(minutes=30) in slots
 
 
-def test_direct_database_writers_cannot_race_appointment_and_hold(crm):
+def test_direct_database_writers_cannot_race_appointment_and_hold(crm):  # noqa: F811
     repo, routing = crm
     room = routing.save_showroom(None, {"name": "Vinh", "address": "Nghệ An", "advisor_ids": ["a"]}, ["a"])["id"]
     now = datetime.now(UTC)
@@ -201,3 +218,85 @@ def test_direct_database_writers_cannot_race_appointment_and_hold(crm):
         assert sorted(pool.map(write, commands)) == ["accepted", "blocked"]
     with repo.engine.connect() as conn:
         assert len(repo.appointment_blocks(conn, "a", start, end)) == 1
+
+
+def test_manager_schedule_writes_protect_commitments_and_record_changes(schedule):
+    client, auth, repo, room, start = schedule
+    manager = auth["m"]
+    path = f"{ROOT}/manager/advisors/a/availability"
+    shift = {"showroom_id": room, "weekday": start.weekday(), "starts_at": "09:00", "ends_at": "12:00"}
+    block = {"starts_at": start.isoformat(), "ends_at": (start + timedelta(minutes=30)).isoformat(), "reason": "Nghỉ"}
+    assert client.get(path, headers=auth["c"]).status_code == 403
+    assert client.post(f"{path}/shifts", headers=auth["a"], json=shift).status_code == 403
+    assert client.post(f"{path}/shifts", headers=manager, json=shift).status_code == 409
+    assert client.post(f"{path}/shifts", headers=manager, json=shift | {"ends_at": "08:00"}).status_code == 422
+    assert client.put(f"{ROOT}/manager/advisors/b/availability/shifts/shift", headers=manager, json=shift).status_code == 404
+
+    reserve = client.post(f"{PORTAL}/appointment-holds", headers=auth["c"], json={
+        "showroom_id": room, "advisor_id": "a", "starts_at": start.isoformat(),
+    })
+    assert reserve.status_code == 201, reserve.text
+    assert client.delete(f"{path}/shifts/shift", headers=manager).status_code == 409
+    assert client.post(f"{path}/blocks", json=block, headers=manager).status_code == 409
+    showroom = f"{ROOT}/manager/showrooms/{room}"
+    payload = {"name": "VinFast Vinh", "address": "Vinh", "advisor_ids": ["a"], "status": "inactive"}
+    assert client.put(showroom, json=payload, headers=manager).status_code == 409
+    assert client.post(f"{PORTAL}/bookings", headers=auth["c"], json=booking(
+        room, start, hold_id=reserve.json()["id"],
+    )).status_code == 201
+    assert client.put(showroom, json=payload, headers=manager).status_code == 409
+    assert client.put(f"{path}/shifts/shift", headers=manager, json=shift | {"starts_at": "09:30"}).status_code == 409
+
+    later = block | {"starts_at": (start + timedelta(minutes=30)).isoformat(),
+                     "ends_at": (start + timedelta(minutes=60)).isoformat()}
+    result = client.post(f"{path}/blocks", headers=manager, json=later)
+    assert result.status_code == 201, result.text
+    block_id = result.json()["id"]
+    assert client.post(f"{path}/blocks", json=later, headers=manager).status_code == 409
+    slots = client.get(f"{PORTAL}/slots", headers=auth["c"],
+                       params={"showroom_id": room, "day": str(start.date())}).json()["slots"]
+    assert start + timedelta(minutes=30) not in {datetime.fromisoformat(slot) for slot in slots}
+    assert client.delete(f"{path}/blocks/{block_id}", headers=manager).status_code == 204
+    assert client.get(path, headers=manager).json()["blocks"] == []
+    assert client.put(f"{path}/shifts/shift", headers=manager, json=shift | {"ends_at": "12:30"}).status_code == 200
+    duplicate = client.post(f"{ROOT}/manager/showrooms", headers=manager, json=payload | {"name": "vinfast vinh"})
+    assert duplicate.status_code == 409
+    with repo.engine.connect() as conn:
+        assert conn.exec_driver_sql(
+            "SELECT COUNT(*) FROM sales_audit_logs WHERE action = 'ADVISOR_SCHEDULE_CHANGED'"
+        ).scalar_one() == 3
+
+
+def test_customer_account_status_respects_holds_and_keeps_booking_history(schedule):
+    client, auth, repo, room, start = schedule
+    customer_id = repo.customer_for_auth_user("c")["id"]
+    url = f"{ROOT}/manager/customers/{customer_id}/account-status"
+    inactive = {"active": False}
+    assert client.patch(url, headers=auth["a"], json=inactive).status_code == 403
+    assert client.patch(url, headers=auth["c"], json=inactive).status_code == 403
+    assert client.patch(f"{ROOT}/manager/customers/missing/account-status",
+                        headers=auth["m"], json=inactive).status_code == 404
+    hold = client.post(f"{PORTAL}/appointment-holds", headers=auth["c"], json={
+        "showroom_id": room, "advisor_id": "a", "starts_at": start.isoformat(),
+    }).json()
+    assert client.patch(url, headers=auth["m"], json=inactive).status_code == 409
+    created = client.post(f"{PORTAL}/bookings", headers=auth["c"], json=booking(room, start, hold_id=hold["id"]))
+    assert created.status_code == 201, created.text
+    appointment_id = created.json()["appointment"]["id"]
+    assert client.patch(url, headers=auth["m"], json=inactive).status_code == 409
+    assert client.delete(f"{PORTAL}/bookings/{appointment_id}", headers=auth["c"]).status_code == 204
+
+    assert client.patch(url, headers=auth["m"], json=inactive).status_code == 204
+    assert client.patch(url, headers=auth["m"], json=inactive).status_code == 204
+    assert client.get(f"{PORTAL}/portal", headers=auth["c"]).status_code == 401
+    result = client.get(f"{ROOT}/manager/customers", headers=auth["m"]).json()
+    row = next(customer for customer in result["items"] if customer["id"] == customer_id)
+    assert row["account_active"] is False and "auth_user_id" not in row
+    assert client.patch(url, headers=auth["m"], json={"active": True}).status_code == 204
+    assert client.get(f"{PORTAL}/portal", headers=auth["c"]).status_code == 401
+
+    with repo.engine.connect() as conn:
+        assert conn.execute(select(repo.tasks.c.status).where(repo.tasks.c.id == appointment_id)).scalar_one() == "cancelled"
+        assert conn.exec_driver_sql(
+            "SELECT COUNT(*) FROM sales_audit_logs WHERE action = 'CUSTOMER_ACCOUNT_STATUS_CHANGED'"
+        ).scalar_one() == 2

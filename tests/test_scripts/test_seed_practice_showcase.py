@@ -7,13 +7,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import create_engine, func, insert, select
 
+from backend.app.agents.roleplay.state import RoleplayState
+from backend.app.integrations.auth_repository import SQLAuthRepository
+from backend.app.integrations.practice_records import SQLPracticeRecordsRepository
+from backend.app.models.evaluation import SessionEvaluationResult
+from backend.app.services.auth import AuthService
+from backend.app.services.recorded_practice import RecordedPracticeService
 from scripts import seed_practice_showcase as seed_script
-from src.agents.roleplay.state import RoleplayState
-from src.integrations.auth_repository import SQLAuthRepository
-from src.integrations.practice_records import SQLPracticeRecordsRepository
-from src.models.evaluation import SessionEvaluationResult
-from src.services.auth import AuthService
-from src.services.recorded_practice import RecordedPracticeService
 
 NOW = datetime(2026, 10, 18, 3, 0, tzinfo=UTC)
 
@@ -90,7 +90,7 @@ async def test_seeded_transcripts_validate_and_evidence_quotes_are_real(tmp_path
     await seed_script.seed(url, apply=True, now=NOW)
     engine = create_engine(url)
     records = SQLPracticeRecordsRepository(url, engine=engine)
-    from src.integrations.practice_persistence import SQLCheckpointRepository
+    from backend.app.integrations.practice_persistence import SQLCheckpointRepository
 
     checkpoints = SQLCheckpointRepository(url, engine=engine)
     with engine.connect() as connection:
@@ -156,7 +156,7 @@ async def test_reset_refreshes_all_seed_tables_preserves_users_and_non_seed_rows
     await seed_script.seed(url, apply=True, now=NOW)
     engine = create_engine(url)
     records = SQLPracticeRecordsRepository(url, engine=engine)
-    from src.integrations.practice_persistence import SQLCheckpointRepository
+    from backend.app.integrations.practice_persistence import SQLCheckpointRepository
 
     checkpoints = SQLCheckpointRepository(url, engine=engine)
     tables = {

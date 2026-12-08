@@ -16,10 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 if __name__ == "__main__":
     load_dotenv()
 
-from src.config import get_settings  # noqa: E402
-from src.integrations.auth_repository import SQLAuthRepository  # noqa: E402
-from src.models.auth import UserRole  # noqa: E402
-from src.services.auth import AuthService  # noqa: E402
+from backend.app.config import get_settings  # noqa: E402
+from backend.app.integrations.auth_repository import SQLAuthRepository  # noqa: E402
+from backend.app.models.auth import UserRole  # noqa: E402
+from backend.app.services.auth import AuthService  # noqa: E402
 
 
 def required_password(variable_name: str) -> str:

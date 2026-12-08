@@ -8,8 +8,8 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 from eval.copilot_eval.config import DEFAULT_MODEL, writable
-from src.config import get_settings
-from src.observability import TelemetryService
+from backend.app.config import get_settings
+from backend.app.observability import TelemetryService
 
 
 def save(path, data):
@@ -30,7 +30,7 @@ def digest(path):
 
 def code_hash():
     value = hashlib.sha256()
-    for root in ("src", "eval/copilot_eval"):
+    for root in ("backend/app", "eval/copilot_eval"):
         for path in sorted(Path(root).rglob("*.py")):
             value.update(str(path).encode())
             value.update(path.read_bytes())

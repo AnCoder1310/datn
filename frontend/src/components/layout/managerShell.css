@@ -60,6 +60,83 @@
 .admin-dialog label { display: grid; gap: 5px; }
 .admin-dialog label input { min-height: 42px; width: 100%; border: 1px solid var(--color-primary-border); border-radius: 7px; padding: 8px 10px; }
 .admin-dialog-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+.admin-dialog.admin-compact-dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: 0;
+  border-radius: 16px;
+  box-shadow: 0 16px 46px rgb(var(--color-shadow-rgb) / .17);
+}
+.admin-compact-dialog h2 {
+  margin: 0;
+  padding: 20px 20px 14px;
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+.admin-dialog-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin-inline: 20px;
+  padding: 12px;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.admin-dialog-avatar {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+.admin-dialog-identity strong, .admin-dialog-handle { display: block; }
+.admin-dialog-handle { color: var(--color-text-secondary); font-size: .82rem; }
+.admin-dialog-description, .admin-compact-dialog .admin-table-error {
+  margin: 14px 20px 18px;
+  font-size: .9rem;
+  line-height: 1.55;
+}
+.admin-compact-dialog .admin-dialog-handover-reminder {
+  margin: 0 20px 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 8px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.admin-compact-dialog .admin-dialog-actions {
+  margin: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
+}
+.customer-transfer-fields { display: grid; gap: 14px; margin: 16px 20px 18px; }
+.customer-transfer-fields label { font-size: .875rem; font-weight: 600; }
+.customer-transfer-fields :is(select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 400;
+}
+.customer-transfer-fields textarea { resize: vertical; }
+.customer-transfer-fields :is(select, textarea):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+@media (max-width: 380px) {
+  .admin-compact-dialog .admin-dialog-actions > button { flex: 1; }
+}
 .admin-success { color: var(--color-success); font-weight: 600; font-size: .875rem; }
 .admin-shell .manager-app-content :is(.md-panel,.manager-accounts-card,.card-white,.md-today) { min-width: 0; background: var(--color-surface); border-color: var(--admin-edge); border-radius: 12px; }
 .admin-shell .manager-app-content :is(.md-title-row,.md-page-head,.manager-accounts-header-titles,.manager-assignment-header) h1 { font-size: clamp(1.5rem, 2.7vw, 2rem); line-height: 1.2; letter-spacing: -.04em; }

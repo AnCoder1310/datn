@@ -3,12 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from src.agents.roleplay.scenario_loader import (
+from backend.app.agents.roleplay.scenario_loader import (
     ScenarioDatasetError,
     ScenarioNotFoundError,
     ScenarioRepository,
 )
-from src.agents.roleplay.voice_selector import persona_gender
+from backend.app.agents.roleplay.voice_selector import persona_gender
 
 SCENARIOS = Path("data/scenarios/scenarios.json")
 

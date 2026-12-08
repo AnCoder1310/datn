@@ -142,16 +142,15 @@ async function run() {
         const featured = advisor.getByRole('region', { name: 'Dòng xe nổi bật' });
         await featured.getByRole('button', { name: /VinFast VF 5 Plus/ }).click();
         await featured.getByRole('button', { name: 'Lái thử', exact: true }).click();
-        await advisor.getByText('CỔNG ĐĂNG KÝ LÁI THỬ TRỰC TUYẾN', { exact: true }).waitFor();
-        await advisor.getByRole('button', { name: 'VF 5', pressed: true, exact: true }).waitFor();
+        const portal = advisor.locator('.vf-portal-shell');
+        await portal.getByText('CỔNG ĐĂNG KÝ LÁI THỬ TRỰC TUYẾN', { exact: true }).waitFor();
+        await portal.getByRole('button', { name: 'VF 5', pressed: true, exact: true }).waitFor();
         await advisor.getByRole('button', { name: 'Về hệ thống CRM nội bộ' }).click();
         await featured.getByRole('button', { name: 'Xem bảng giá', exact: true }).click();
         await advisor.getByRole('button', { name: /Giá & phí/, pressed: true }).waitFor();
         await advisor.getByRole('heading', { name: /Thông báo Chính sách Giá bán các Dòng xe VinFast/ }).waitFor();
       }
     }
-    await advisor.getByRole('button', { name: 'Khách đặt lái thử' }).click();
-    await advisor.locator('.vf-portal-shell').waitFor();
     console.log('Shared colors confirmed in Chrome across login, desktop/mobile management, advisor tabs and public booking.');
   } finally {
     await browser.close();

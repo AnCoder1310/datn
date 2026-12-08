@@ -6,9 +6,9 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.qa.shared_sales_copilot_fixture import app, repo, identity, graph
-from src.models.sales_copilot import CustomerProfileSnapshot, FollowupTask
-from src.services import copilot_query
-from src.services.sales_agenda_service import SalesAgendaService, TZ
+from backend.app.models.sales_copilot import CustomerProfileSnapshot, FollowupTask
+from backend.app.services import copilot_query
+from backend.app.services.sales_agenda_service import SalesAgendaService, TZ
 
 agenda = SalesAgendaService(repo)
 today = datetime.now(TZ).replace(hour=9, minute=0, second=0, microsecond=0)

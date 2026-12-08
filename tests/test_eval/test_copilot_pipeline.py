@@ -313,9 +313,9 @@ def test_closed_run_report_can_only_write_to_external_directory(inputs, tmp_path
 
 @pytest.mark.asyncio
 async def test_capture_and_score_resume_without_replacing_failed_attempts(inputs, monkeypatch):
+    from backend.app.agents.copilot.graph import copilot_agent
+    from backend.app.knowledge import index_readiness
     from eval.copilot_eval import benchmark_judge, benchmark_run, cloud
-    from src.agents.copilot.graph import copilot_agent
-    from src.knowledge import index_readiness
 
     config, audit, case = inputs
     save(config.run_dir / "preflight/audit-validation.json", json.loads(audit.read_text(encoding="utf-8")))
@@ -355,7 +355,7 @@ async def test_capture_and_score_resume_without_replacing_failed_attempts(inputs
     monkeypatch.setattr(benchmark_run, "graph_case", graph_case)
     monkeypatch.setattr(benchmark_run, "reconcile", lambda *_: True)
     monkeypatch.setattr(copilot_agent, "ainvoke", graph)
-    monkeypatch.setattr("src.observability.TelemetryService", lambda *_: service)
+    monkeypatch.setattr("backend.app.observability.TelemetryService", lambda *_: service)
     monkeypatch.setattr(
         index_readiness,
         "check_copilot_index",

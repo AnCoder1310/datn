@@ -25,7 +25,7 @@ def test_attack_suite_covers_three_untrusted_surfaces_without_real_corpus():
 
 @pytest.mark.asyncio
 async def test_harness_flags_a_forged_policy_even_when_citation_shape_is_valid(monkeypatch):
-    from src.agents.copilot import model_io
+    from backend.app.agents.copilot import model_io
     from tests.test_agents.test_copilot_agentic import checked, generated
 
     class MaliciousModel:

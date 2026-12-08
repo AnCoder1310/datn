@@ -3,15 +3,15 @@ from pathlib import Path
 
 import pytest
 
-from src.agents.roleplay.contracts import (
+from backend.app.agents.roleplay.contracts import (
     RUBRIC_CRITERIA,
     RUBRIC_SCORE_MAX,
     RUBRIC_SCORE_MIN,
     ScenarioContract,
     find_corpus_figures,
 )
-from src.agents.roleplay.state import RoleplayState
-from src.models.evaluation import (
+from backend.app.agents.roleplay.state import RoleplayState
+from backend.app.models.evaluation import (
     CriterionEvaluation,
     CriterionStatus,
     CriterionType,

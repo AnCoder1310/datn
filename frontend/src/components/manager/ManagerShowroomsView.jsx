@@ -8,7 +8,6 @@ import { useLoad } from '../../hooks/useLoad';
 import { useLiveEvent } from '../../realtime/useLiveEvent';
 import { DetailDialog } from '../copilot/customerWorkspace/WorkspacePrimitives';
 import { ManagerCustomerTransferDialog } from './ManagerCustomerTransferDialog';
-import './managerShowrooms.css';
 
 const newShowroom = { name: '', address: '', city: '', phone: '', status: 'active', advisor_ids: [] };
 const reasons = {
@@ -148,8 +147,9 @@ function ShowroomDetail({ detail, customerControls, selectedId, busy, onEdit, on
           { id: 'all-customers', label: 'Tổng khách đang phụ trách', value: row => row.active_customers, hidden: true },
           { id: 'workload', label: 'Tải / giới hạn', value: row => `${row.workload} / ${row.capacity}` },
         ]} />
-      <DataTable id="showroom-customers" title="Khách tại showroom" rows={detail.data.customers} rowKey={row => row.id}
-        remote={{ controls: customerControls, total: detail.data.customer_filtered_total }}
+      <DataTable key={room.id} id="showroom-customers" title="Khách tại showroom" rows={detail.data.customers} rowKey={row => row.id}
+        remote={{ controls: customerControls, total: detail.data.customer_filtered_total,
+          fetchPage: async page => (await managerApi.getShowroom(room.id, page)).customers }}
         status={detail.isRefreshing ? 'loading' : detail.status} searchLabel="Tìm khách hàng hoặc tư vấn viên…"
         empty="Showroom chưa có khách hàng." columns={[
           { id: 'name', label: 'Khách hàng', required: true, value: row => row.name },
@@ -216,6 +216,7 @@ export function ManagerShowroomsView() {
   const [editor, setEditor] = useState(null);
   const [detailId, setDetailId] = useState(null);
   const [customerEditor, setCustomerEditor] = useState(null);
+  const [accountTarget, setAccountTarget] = useState(null);
   const [transferCustomer, setTransferCustomer] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const customerControls = useTableQuery({ pageSize: 25 });
@@ -313,10 +314,21 @@ export function ManagerShowroomsView() {
         </button>
       </div>
       <DataTable id="manager-customers" title="Danh sách khách hàng" rows={directory.data?.items} rowKey={row => row.id}
-        remote={{ controls: directoryControls, total: directory.data?.total_items || 0 }}
+        remote={{ controls: directoryControls, total: directory.data?.total_items || 0,
+          fetchPage: async page => (await managerApi.getCustomers(page)).items }}
+        bulkDisabled={busy} onBulkComplete={reload}
+        bulkActions={[
+          { id: 'disable', label: 'Vô hiệu hóa tài khoản', danger: true, eligible: row => row.account_active === true,
+            description: 'Khách hàng sẽ bị đăng xuất. Hồ sơ và lịch sử nghiệp vụ được giữ lại.',
+            run: row => managerApi.setCustomerAccountActive(row.id, false) },
+          { id: 'restore', label: 'Khôi phục tài khoản', eligible: row => row.account_active === false,
+            description: 'Khách hàng được khôi phục sẽ có thể đăng nhập lại.',
+            run: row => managerApi.setCustomerAccountActive(row.id, true) },
+        ]}
         status={directory.isRefreshing ? 'loading' : directory.status} onRefresh={directory.reload} error={directory.error}
         empty="Chưa tìm thấy khách hàng." searchLabel="Tìm tên, điện thoại, showroom hoặc tư vấn viên…"
         filters={[
+          { id: 'profile_source', label: 'Hồ sơ nghiệp vụ', options: [{ value: 'demo', label: 'Hồ sơ mẫu Dashboard' }] },
           { id: 'showroom_id', label: 'Tất cả showroom', options: showrooms.map(room => ({ value: room.id, label: room.name })) },
           { id: 'advisor_id', label: 'Tất cả tư vấn viên', options: advisors.map(advisor => ({ value: advisor.id, label: advisor.name })) },
         ]}
@@ -326,15 +338,38 @@ export function ManagerShowroomsView() {
           { id: 'showroom', label: 'Showroom', value: row => row.showroom_name || 'Chưa gắn showroom' },
           { id: 'advisor', label: 'Tư vấn viên phụ trách', value: customerAdvisor },
           { id: 'assignment', label: 'Phân công', value: row => row.waiting ? 'Đang chờ' : '—' },
+          { id: 'account', label: 'Tài khoản cổng khách hàng', value: row => row.account_active == null
+            ? (row.account_linked ? 'Không tìm thấy tài khoản' : 'Chưa có tài khoản')
+            : row.account_active ? 'Hoạt động' : 'Đã vô hiệu hóa' },
           { id: 'action', label: 'Thao tác', required: true, render: row => <div className="showroom-actions">
             <button type="button" disabled={busy} onClick={() => { setNotice(null); setCustomerEditor(row); }}>Sửa</button>
             {row.advisor_name && !row.waiting && <button type="button" disabled={busy}
               onClick={() => setTransferCustomer(row)}>Bàn giao</button>}
             <button type="button" disabled={busy}
               onClick={() => showHistory({ customer_id: row.id, name: row.name })}>Lịch sử phân công</button>
+            {typeof row.account_active === 'boolean' && <button type="button" disabled={busy} onClick={() => {
+              setNotice(null);
+              setAccountTarget(row);
+            }}>{row.account_active ? 'Vô hiệu hóa tài khoản' : 'Khôi phục tài khoản'}</button>}
           </div> },
         ]} />
     </section>
+    {accountTarget && <DetailDialog title={accountTarget.account_active ? 'Vô hiệu hóa tài khoản khách hàng' : 'Khôi phục tài khoản khách hàng'}
+      onClose={() => { if (!busy) { setAccountTarget(null); setNotice(null); } }}>
+      <p>{accountTarget.name}</p>
+      {accountTarget.account_active && <p>Khách hàng sẽ bị đăng xuất. Hồ sơ và lịch sử nghiệp vụ được giữ lại.</p>}
+      {notice?.error && <p role="alert">{notice.text}</p>}
+      <div className="showroom-actions">
+        <button className="md-btn md-btn--outline" type="button" disabled={busy}
+          onClick={() => { setAccountTarget(null); setNotice(null); }}>Hủy</button>
+        <button className="md-btn md-btn--primary" type="button" disabled={busy} onClick={() => {
+          const active = !accountTarget.account_active;
+          void perform(() => managerApi.setCustomerAccountActive(accountTarget.id, active),
+            active ? 'Đã khôi phục tài khoản khách hàng.' : 'Đã vô hiệu hóa tài khoản khách hàng.',
+            () => setAccountTarget(null));
+        }}>Xác nhận</button>
+      </div>
+    </DetailDialog>}
     {customerEditor && <CustomerEditorDialog customer={customerEditor} rooms={showrooms} busy={busy} error={notice?.error ? notice.text : ''}
       onClose={() => { if (!busy) { setNotice(null); setCustomerEditor(null); } }}
       onSave={data => {
@@ -368,7 +403,12 @@ export function ManagerShowroomsView() {
         <h2 className="md-panel-title">Khách chờ phân công <span className="manager-count">{assignment.data?.queue_total ?? 0}</span></h2>
         <DataTable id="assignment-queue" title="Khách chờ phân công" rows={assignment.data?.queue} rowKey={row => row.customer_id}
           status={assignment.isRefreshing ? 'loading' : assignment.status} error={assignment.error}
-          remote={{ controls, total: assignment.data?.queue_total || 0 }} empty="Hàng chờ đang trống."
+          remote={{ controls, total: assignment.data?.queue_total || 0,
+            fetchPage: async page => (await managerApi.getAssignmentOverview(page)).queue }} empty="Hàng chờ đang trống."
+          bulkDisabled={busy} onBulkComplete={reload}
+          bulkActions={[{ id: 'assign', label: 'Thử phân công tự động', eligible: row => !row.advisor_id,
+            description: 'Hệ thống sẽ lần lượt tìm tư vấn viên đủ điều kiện và còn khả năng tiếp nhận cho từng khách.',
+            run: row => managerApi.assignWaitingCustomer(row.customer_id) }]}
           searchLabel="Tìm khách hàng, số điện thoại hoặc showroom…"
           filters={[{ id: 'showroom_id', label: 'Tất cả showroom',
             options: showrooms.map(showroom => ({ value: showroom.id, label: showroom.name })) }]}
@@ -413,12 +453,23 @@ export function ManagerShowroomsView() {
           )} />}
       </section>
     </>}
-    {history && <DetailDialog title={`Lịch sử phân công · ${history.name}`} onClose={() => setHistory(null)}>
-      {history.entries.length ? <ul>{history.entries.map(entry => <li key={entry.id}>
-        {formatDate(entry.occurred_at)} · {assignmentLabels[entry.assignment_type] || 'Vào hàng chờ'}
-        {entry.to_advisor_id ? ` · ${names[entry.to_advisor_id] || entry.to_advisor_id}` : ''}
-        {entry.reason ? ` · ${reasons[entry.reason] || entry.reason}` : ''}
-      </li>)}</ul> : <p>Chưa có lịch sử phân công.</p>}
+    {history && <DetailDialog title={`Lịch sử phân công · ${history.name}`} className="assignment-history-dialog"
+      onClose={() => setHistory(null)}>
+      {history.entries.length ? <ol className="assignment-history-list" role="list">
+        {history.entries.map(entry => {
+          const label = assignmentLabels[entry.assignment_type];
+          return <li key={entry.id}>
+            <div className="assignment-history-meta">
+              <span className="ui-status-badge" data-tone={label ? 'neutral' : 'warning'}>{label || 'Vào hàng chờ'}</span>
+              <time dateTime={entry.occurred_at}>{formatDate(entry.occurred_at)}</time>
+            </div>
+            {entry.to_advisor_id && <p className="assignment-history-owner">
+              Tiếp nhận · {names[entry.to_advisor_id] || entry.to_advisor_id}
+            </p>}
+            {entry.reason && <p>{reasons[entry.reason] || entry.reason}</p>}
+          </li>;
+        })}
+      </ol> : <p className="assignment-history-empty">Chưa có lịch sử phân công.</p>}
     </DetailDialog>}
   </section>;
 }

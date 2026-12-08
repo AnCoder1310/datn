@@ -16,6 +16,12 @@ export const liveApi = {
   presence: () => request('/live/presence'),
   notifications: (offset = 0, unreadOnly = false) => request(`/sales-copilot/notifications?limit=30&offset=${offset}&unread_only=${unreadOnly}`),
   unread: () => request('/sales-copilot/notifications/unread-count'),
+  notificationPreferences: () => request('/sales-copilot/notification-preferences'),
+  saveNotificationPreference: (kind, enabled) => request(`/sales-copilot/notification-preferences/${kind}`, {
+    method: 'PUT', body: JSON.stringify({ enabled }),
+  }),
   markRead: (id) => request(`/sales-copilot/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
+  markUnread: (id) => request(`/sales-copilot/notifications/${encodeURIComponent(id)}/unread`, { method: 'PATCH' }),
   markAll: () => request('/sales-copilot/notifications/read-all', { method: 'PATCH' }),
+  dismiss: (id) => request(`/sales-copilot/notifications/${id ? encodeURIComponent(id) : 'read'}`, { method: 'DELETE' }),
 };

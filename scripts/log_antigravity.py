@@ -59,6 +59,12 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.log_hook import private_log_file
+from backend.app.security import redact_credentials, redact_log_entry
+
 # Fix Windows console encoding so VN diacritics in prompts print cleanly.
 if sys.platform == "win32":
     try:
@@ -312,7 +318,7 @@ def build_entry(msg: dict, repo: str, branch: str, commit: str,
         except ValueError:
             pass
 
-    return {
+    return redact_log_entry({
         "ts": ts or datetime.now(VN_TZ).isoformat(),
         "tool": "antigravity",
         "event": "UserPrompt",
@@ -325,7 +331,7 @@ def build_entry(msg: dict, repo: str, branch: str, commit: str,
         "student": student,
         "prompt": msg["text"],
         "response_summary": "",
-    }
+    })
 
 
 # ---------------------------------------------------------------------------
@@ -384,7 +390,7 @@ def log_from_hook(transcript: Path, data: dict) -> int:
     if not new_entries:
         return 0
 
-    with open(log_file, "a", encoding="utf-8") as f:
+    with open(log_file, "a", encoding="utf-8", opener=private_log_file) as f:
         for e in new_entries:
             f.write(json.dumps(e, ensure_ascii=False) + "\n")
     return len(new_entries)
@@ -491,7 +497,7 @@ def main() -> None:
             print(f"  [{e['ts'][:19]}] {preview}")
         sys.exit(0)
 
-    with open(log_file, "a", encoding="utf-8") as f:
+    with open(log_file, "a", encoding="utf-8", opener=private_log_file) as f:
         for e in new_entries:
             f.write(json.dumps(e, ensure_ascii=False) + "\n")
 
@@ -506,6 +512,7 @@ def main() -> None:
 
 def _legacy_log(summary: str, model: str) -> None:
     ts = datetime.now(VN_TZ).isoformat()
+    summary = redact_credentials(summary)
     entry = {
         "ts": ts,
         "tool": "antigravity",
@@ -522,8 +529,8 @@ def _legacy_log(summary: str, model: str) -> None:
     }
     log_dir = Path(os.environ.get("AI_LOG_DIR", ".ai-log"))
     log_dir.mkdir(exist_ok=True)
-    with open(log_dir / "session.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    with open(log_dir / "session.jsonl", "a", encoding="utf-8", opener=private_log_file) as f:
+        f.write(json.dumps(redact_log_entry(entry), ensure_ascii=False) + "\n")
     print(f"[antigravity-log] Logged manual: {summary[:80]}...", file=sys.stderr)
 
 

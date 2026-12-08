@@ -12,12 +12,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from src.agents.roleplay.customer_agent import CustomerAgent
-from src.agents.roleplay.graph import RoleplayGraph
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.turn_analyzer import TurnAnalyzer
-from src.integrations.practice_persistence import SQLCheckpointRepository
-from src.integrations.practice_runtime import SharedLLMCustomerModel, SharedLLMTurnAnalysisModel
+from backend.app.agents.roleplay.customer_agent import CustomerAgent
+from backend.app.agents.roleplay.graph import RoleplayGraph
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.turn_analyzer import TurnAnalyzer
+from backend.app.integrations.practice_persistence import SQLCheckpointRepository
+from backend.app.integrations.practice_runtime import SharedLLMCustomerModel, SharedLLMTurnAnalysisModel
 
 SCENARIO_ID = "SCENARIO_01_VF5_TAXI"
 SCENARIO_04_ID = "SCENARIO_04_VF6_ECO_PLUS_UPSELL"

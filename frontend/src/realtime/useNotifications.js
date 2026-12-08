@@ -36,9 +36,9 @@ export function useNotifications(owner, open) {
     if (event.event_type === 'notification.changed' || event.event_type === 'live.ready') void reload();
   }, Boolean(owner));
 
-  async function mark(id) {
+  async function mutate(action) {
     try {
-      await (id ? liveApi.markRead(id) : liveApi.markAll());
+      await action();
       await reload();
       return true;
     } catch (error) {
@@ -48,5 +48,9 @@ export function useNotifications(owner, open) {
   }
 
   const visible = state.owner === owner ? state : initial;
-  return { ...visible, unreadOnly, setUnreadOnly, mark, reload, next: () => reload(true, visible.items.length) };
+  return {
+    ...visible, unreadOnly, setUnreadOnly, reload, next: () => reload(true, visible.items.length),
+    mark: (id, read = true) => mutate(() => id ? (read ? liveApi.markRead(id) : liveApi.markUnread(id)) : liveApi.markAll()),
+    dismiss: id => mutate(() => liveApi.dismiss(id)),
+  };
 }

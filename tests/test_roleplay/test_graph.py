@@ -4,15 +4,16 @@ from pathlib import Path
 
 import pytest
 
-from src.agents.roleplay.customer_agent import CustomerAgent, CustomerResponseError
-from src.agents.roleplay.graph import (
+from backend.app.agents.roleplay.customer_agent import CustomerAgent, CustomerResponseError
+from backend.app.agents.roleplay.graph import (
     RoleplayGraph,
     RoleplaySessionConflictError,
     RoleplaySessionNotFoundError,
 )
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import EvaluationStatus, RoleplayState, TerminationStatus
-from src.agents.roleplay.turn_analyzer import TurnAnalyzer
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import EvaluationStatus, RoleplayState, TerminationStatus
+from backend.app.agents.roleplay.turn_analyzer import TurnAnalyzer
+from backend.app.services.scenario_generator import ScenarioGeneratorService
 
 SCENARIOS = Path("data/scenarios/scenarios.json")
 
@@ -128,6 +129,26 @@ async def test_continue_session_updates_state_and_preserves_history():
 
 
 @pytest.mark.asyncio
+async def test_custom_budget_is_revealed_when_customer_is_asked_about_payment():
+    scenario = ScenarioGeneratorService().generate_offline_template("Chị Quế muốn mua trả góp VF3, tài chính 10 ngàn")
+    scenarios = ScenarioRepository(SCENARIOS)
+    scenarios.register(scenario, persist=False)
+    graph = RoleplayGraph(
+        scenarios,
+        TurnAnalyzer(QueueAnalysisModel([{}, {"detected_intents": ["ask_budget"], "discovered_fact_ids": ["budget"]}])),
+        CustomerAgent(QueueCustomerModel([{"reply": "Chị đang cân nhắc VF 3."}])),
+        InMemoryCheckpoint(),
+    )
+    await graph.start("session-budget", scenario.scenario_id)
+    await graph.continue_session("session-budget", "Chào chị, em có thể giúp gì cho chị ạ?")
+    result = await graph.continue_session("session-budget", "Chị muốn mua trả góp hay trả hẳn ạ?")
+    reply = result["messages"][-1]["content"]
+    assert "10 ngàn đồng" in reply
+    assert "trả góp" in reply
+    assert "250" not in reply
+
+
+@pytest.mark.asyncio
 async def test_customer_discloses_mileage_once_before_claiming_it_was_spoken():
     graph, checkpoint, customer_model, _ = build_graph(
         [{"reply": "Anh đang xem VF 5."}, {"reply": "Anh muốn tính tiếp."}],
@@ -147,6 +168,30 @@ async def test_customer_discloses_mileage_once_before_claiming_it_was_spoken():
         == first["messages"][-1]["message_id"]
     )
     assert RoleplayState.model_validate(await checkpoint.load("session-1")).spoken_fact_message_ids
+
+
+@pytest.mark.asyncio
+async def test_vf5_customer_answers_loan_term_before_disclosing_registration():
+    registration = {
+        "detected_intents": ["ask_registration_location_and_plate"],
+        "discovered_fact_ids": ["registration_location"],
+    }
+    graph, checkpoint, _, _ = build_graph([{"reply": "Anh đang cân nhắc đổi từ Vios."}], [{}, registration, registration])
+    await graph.start("session-1", "SCENARIO_01_VF5_TAXI")
+    await graph.continue_session("session-1", "Em chào anh, anh cần tìm hiểu dòng xe nào ạ?")
+    financing = await graph.continue_session(
+        "session-1",
+        "Anh cần chuẩn bị lệ phí đăng ký, biển số và bảo hiểm. Anh dự kiến vay trong 3 năm, 5 năm hay 7 năm ạ?",
+    )
+    reply = financing["messages"][-1]["content"]
+    assert "tính thử phương án 5 năm" in reply
+    assert "đăng ký" not in reply
+    assert "registration_location" not in (await checkpoint.load("session-1"))["revealed_facts"]
+
+    location = await graph.continue_session("session-1", "Anh định đăng ký xe ở tỉnh nào và dùng biển gì ạ?")
+    reply = location["messages"][-1]["content"]
+    assert "Hà Tĩnh" in reply
+    assert "biển vàng" in reply
 
 
 @pytest.mark.asyncio
@@ -172,6 +217,26 @@ async def test_unresolved_cost_concern_gets_two_prompts_then_customer_defers():
     assert final["termination_status"] == TerminationStatus.DROPPED_OUT.value
     saved = RoleplayState.model_validate(await checkpoint.load("session-1"))
     assert saved.concern_prompt_counts["OBJ_VF5_BATTERY_VS_GAS"] == 2
+
+
+@pytest.mark.asyncio
+async def test_chat_retries_a_verbatim_customer_objection():
+    cost = "OBJ_VF5_BATTERY_VS_GAS"
+    question = "Anh nghe nói sạc ngoài ưu đãi vẫn tốn tiền, đổi từ Vios có đáng không em?"
+    repeated = {"reply": question, "raised_objection_id": cost}
+    follow_up = "Ừ, em tách riêng tiền điện và tiền góp để anh dễ so với Vios nhé."
+    graph, checkpoint, customer_model, _ = build_graph(
+        [repeated, repeated, {"reply": follow_up, "raised_objection_id": cost}],
+        [{"factual_claims": [{"text": "Giá xe là 500 triệu", "category": "price"}]}, {}],
+    )
+    await graph.start("session-1", "SCENARIO_01_VF5_TAXI")
+    await graph.continue_session("session-1", "Giá xe là 500 triệu")
+    result = await graph.continue_session("session-1", "Em muốn tính tổng chi phí mỗi tháng trước khi khuyên anh đổi xe.")
+    assert result["messages"][-1]["content"] == follow_up
+    assert len(customer_model.calls) == 3
+    saved = await checkpoint.load("session-1")
+    assert saved["concern_prompt_counts"][cost] == 1
+    assert cost in saved["active_objections"]
 
 
 @pytest.mark.asyncio
@@ -465,7 +530,7 @@ async def test_repeated_off_topic_ends_with_scripted_reply_without_customer_call
 
 @pytest.mark.asyncio
 async def test_slow_turn_cannot_overwrite_finish_from_another_worker(tmp_path):
-    from src.integrations.practice_persistence import SQLCheckpointRepository
+    from backend.app.integrations.practice_persistence import SQLCheckpointRepository
 
     entered = asyncio.Event()
     release = asyncio.Event()
@@ -501,7 +566,7 @@ async def test_slow_turn_cannot_overwrite_finish_from_another_worker(tmp_path):
 
 @pytest.mark.asyncio
 async def test_sql_checkpoint_advances_for_both_messages_in_a_successful_turn(tmp_path):
-    from src.integrations.practice_persistence import SQLCheckpointRepository
+    from backend.app.integrations.practice_persistence import SQLCheckpointRepository
 
     checkpoint = SQLCheckpointRepository(f"sqlite:///{tmp_path / 'checkpoint.db'}")
     graph = RoleplayGraph(ScenarioRepository(SCENARIOS), TurnAnalyzer(QueueAnalysisModel([{}])),

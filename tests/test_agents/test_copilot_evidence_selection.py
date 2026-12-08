@@ -6,15 +6,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from src.agents.copilot.nodes import evidence
-from src.agents.copilot.runtime import RuntimeBudget
-from src.agents.copilot.state import Requirement
-from src.agents.copilot.tools import build_evidence_context
-from src.config import get_settings
+from backend.app.agents.copilot.nodes import evidence
+from backend.app.agents.copilot.runtime import RuntimeBudget
+from backend.app.agents.copilot.state import Requirement
+from backend.app.agents.copilot.tools import build_evidence_context
+from backend.app.config import get_settings
 
 
 def budget_plan(count):
-    from src.agents.copilot.state import PlannedSearch, SearchPlan
+    from backend.app.agents.copilot.state import PlannedSearch, SearchPlan
 
     return SearchPlan(searches=[PlannedSearch(query=f"VF 5 query {i}", requirement_ids=["R1"]) for i in range(count)])
 
@@ -32,7 +32,7 @@ def planning_state(**extra):
 
 
 def test_three_queries_leave_two_calls_for_corrective(monkeypatch):
-    from src.agents.copilot.nodes.planning import available_searches, validate_plan
+    from backend.app.agents.copilot.nodes.planning import available_searches, validate_plan
 
     settings = get_settings()
     monkeypatch.setattr(settings, "copilot_max_queries_per_plan", 3)
@@ -51,8 +51,8 @@ def test_three_queries_leave_two_calls_for_corrective(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_retrieval_executes_three_plus_two_hybrid_calls_and_rejects_more(monkeypatch):
-    from src.agents.copilot.nodes import retrieval
-    from src.agents.copilot.runtime import CopilotDependencyError
+    from backend.app.agents.copilot.nodes import retrieval
+    from backend.app.agents.copilot.runtime import CopilotDependencyError
 
     settings = get_settings()
     monkeypatch.setattr(settings, "copilot_max_queries_per_plan", 3)
@@ -90,9 +90,9 @@ async def test_retrieval_executes_three_plus_two_hybrid_calls_and_rejects_more(m
 
 @pytest.mark.asyncio
 async def test_planner_receives_remaining_limit_and_keeps_snapshot_on_invalid_output(monkeypatch):
-    from src.agents.copilot.errors import CopilotModelOutputError
-    from src.agents.copilot.nodes import planning
-    from src.agents.copilot.state import IntakeDecision
+    from backend.app.agents.copilot.errors import CopilotModelOutputError
+    from backend.app.agents.copilot.nodes import planning
+    from backend.app.agents.copilot.state import IntakeDecision
 
     monkeypatch.setattr(get_settings(), "copilot_max_search_calls", 5)
     state = planning_state(tool_calls=3, retrieval_rounds=1, verified_snapshot=object(), resolved_date="2026-10-15")
@@ -126,7 +126,7 @@ async def test_corrective_recovers_rejected_candidates_and_round_references(monk
 
 
 def test_recovery_stops_at_search_round_and_generation_caps():
-    from src.agents.copilot.nodes._shared import can_regenerate, schedule_corrective
+    from backend.app.agents.copilot.nodes._shared import can_regenerate, schedule_corrective
 
     for state in [
         {"tool_calls": 5},
@@ -265,7 +265,7 @@ async def test_character_budget_does_not_truncate_source(monkeypatch):
 
 
 def test_selection_telemetry_keeps_metrics_without_content():
-    from src.observability import safe_metadata
+    from backend.app.observability import safe_metadata
 
     metadata = safe_metadata(
         {
@@ -373,7 +373,7 @@ async def test_date_scope_and_stable_citations_without_pinning_sources():
     )
     assert [h["chunk_id"] for h in result["selected_evidence"]] == ["new", "good"]
     assert next(h for h in result["selected_evidence"] if h["chunk_id"] == "good")["citation_id"] == "C1"
-    from src.agents.copilot.runtime import CopilotDependencyError
+    from backend.app.agents.copilot.runtime import CopilotDependencyError
 
     with pytest.raises(CopilotDependencyError, match="outside verified snapshot"):
         await evidence.select_evidence(

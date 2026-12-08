@@ -1,5 +1,33 @@
 [
   {
+    "document_id": "POLICY_VF9_BATTERY_WARRANTY_20260309",
+    "title": "Sổ bảo hành VinFast VF 9 Việt Nam – Pin cao áp",
+    "document_type": "policy",
+    "product_model": "VF 9",
+    "competitor_model": null,
+    "policy_type": "battery",
+    "effective_date": "2026-03-09",
+    "expiry_date": null,
+    "source": "https://static-cms-prod.vinfastauto.com/brochure/260309_VF9_VN_VI_2.0.pdf#page=7",
+    "version": "2026.03.09",
+    "status": "active",
+    "content": "Tóm tắt mục 6, trang 7–8 của Sổ bảo hành VF 9 tại Việt Nam. Pin cao áp mua lần đầu theo xe mới được bảo hành từ ngày kích hoạt trong 10 năm hoặc 200.000 km khi dùng tiêu chuẩn, và 3 năm hoặc 100.000 km khi dùng dịch vụ thương mại. Cả hai tính theo mốc đến trước. Tuổi thọ phụ thuộc cách sạc, dòng sạc, số lần phóng điện và nhiệt độ. VinFast đo dung lượng và quyết định sửa hay thay theo điều kiện bảo hành. Mức trên 70% là yêu cầu đối với pin sau khi bảo hành, không đủ để kết luận phải thay cả bộ pin. Đối chiếu sổ áp dụng cho chiếc xe cụ thể."
+  },
+  {
+    "document_id": "CHARGING_VGREEN_STATION_LOOKUP_20261206",
+    "title": "V-Green – Hướng dẫn tra cứu trạm sạc ô tô",
+    "document_type": "policy",
+    "product_model": "ALL",
+    "competitor_model": null,
+    "policy_type": "charging",
+    "effective_date": "2026-12-06",
+    "expiry_date": null,
+    "source": "https://vgreen.net/vi/cau-hoi-thuong-gap",
+    "version": "Đối chiếu 2026-12-06",
+    "status": "active",
+    "content": "Tóm tắt hướng dẫn tra cứu trạm sạc của V-Green. Có thể tìm vị trí trạm sạc trên màn hình trung tâm của xe, trong mục Bản đồ của ứng dụng VinFast hoặc trên website VinFast. Dữ liệu hướng dẫn chỉ dùng để tìm điểm sạc. Cần kiểm tra trên bản đồ khi lên lộ trình để xác nhận điểm sạc phù hợp, công suất và tình trạng trạm trước chuyến đi."
+  },
+  {
     "document_id": "POLICY_BATTERY_RENTAL_CONTRACT_20260801",
     "title": "Mẫu hợp đồng thuê pin ô tô điện — chỉ tham khảo cho khách đã thuê trước khi dừng bán gói mới",
     "document_type": "policy",

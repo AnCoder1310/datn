@@ -7,11 +7,11 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from src.agents.roleplay.customer_agent import CustomerAgent, CustomerResponseError
-from src.agents.roleplay.graph import RoleplayGraph, RoleplaySessionConflictError
-from src.agents.roleplay.guardrails import check_advisor_message
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import (
+from backend.app.agents.roleplay.customer_agent import CustomerAgent, CustomerResponseError
+from backend.app.agents.roleplay.graph import RoleplayGraph, RoleplaySessionConflictError
+from backend.app.agents.roleplay.guardrails import check_advisor_message
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import (
     ConversationStage,
     EvaluationStatus,
     LinkedBenefit,
@@ -19,11 +19,11 @@ from src.agents.roleplay.state import (
     RoleplayState,
     TerminationStatus,
 )
-from src.agents.roleplay.state_reducer import apply_turn_analysis
-from src.agents.roleplay.turn_analyzer import TurnAnalysis, TurnAnalyzer
-from src.api.practice import create_practice_router
-from src.integrations.practice_runtime import _turn_analysis_context
-from src.services.practice import PracticeService
+from backend.app.agents.roleplay.state_reducer import apply_turn_analysis
+from backend.app.agents.roleplay.turn_analyzer import TurnAnalysis, TurnAnalyzer
+from backend.app.api.practice import create_practice_router
+from backend.app.integrations.practice_runtime import _turn_analysis_context
+from backend.app.services.practice import PracticeService
 
 SCENARIO_ID = "SCENARIO_04_VF6_ECO_PLUS_UPSELL"
 UPSELL = "OBJ_VF6_PLUS_WORTH"
@@ -484,7 +484,7 @@ def test_blocks_abuse_pattern_catalog(message):
 
 @pytest.mark.asyncio
 async def test_misconduct_session_can_finish_and_save_evaluation():
-    from src.models.evaluation import CriterionType, SessionEvaluationResult
+    from backend.app.models.evaluation import CriterionType, SessionEvaluationResult
 
     class Evaluator:
         async def evaluate(self, scenario, state, knowledge_evidence):
@@ -523,7 +523,7 @@ async def test_misconduct_session_can_finish_and_save_evaluation():
 
 
 def test_outcome_falls_back_to_preferred_base_or_none(scenario, state):
-    from src.agents.roleplay.contracts import AcceptableOutcome
+    from backend.app.agents.roleplay.contracts import AcceptableOutcome
 
     scenario = scenario.model_copy(
         update={
@@ -670,8 +670,8 @@ async def test_misconduct_reply_matches_persona(scenario_id, address):
 
 
 def test_model_disclosure_contract_has_no_unreachable_fields(scenario, state):
-    from src.agents.roleplay.customer_agent import CustomerModelOutput
-    from src.agents.roleplay.prompts import CUSTOMER_SYSTEM_PROMPT
+    from backend.app.agents.roleplay.customer_agent import CustomerModelOutput
+    from backend.app.agents.roleplay.prompts import CUSTOMER_SYSTEM_PROMPT
 
     assert "disclosed_fact_keys" not in CustomerModelOutput.model_fields
     assert "pending_disclosures" not in CustomerAgent._build_context(scenario, state, mode="response")

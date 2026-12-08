@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
 const source = new URL('../src/', import.meta.url);
-const palette = readFileSync(new URL('colors.css', source), 'utf8');
+const palette = readFileSync(new URL('styles/colors.css', source), 'utf8');
 const definitions = Object.fromEntries([...palette.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, key, value]) => [key, value]));
 function resolve(name) {
   const value = definitions[`--color-${name}`];

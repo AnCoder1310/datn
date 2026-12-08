@@ -12,8 +12,12 @@ export function tableRows(rows, columns, query, filters) {
   const terms = normalizeSearch(query.search).split(/\s+/).filter(Boolean);
   const searchable = columns.filter(column => column.value && column.searchable !== false);
   const matches = rows.filter(row => {
-    if (!filters.every(filter => !query.filters[filter.id] || !filter.value
-      || String(filter.value(row)) === query.filters[filter.id])) return false;
+    if (!filters.every(filter => {
+      const selected = query.filters[filter.id];
+      if (!selected) return true;
+      if (filter.predicate) return filter.predicate(row, selected);
+      return !filter.value || String(filter.value(row)) === selected;
+    })) return false;
     if (!terms.length) return true;
     const combined = searchable.map(column => normalizeSearch(column.value(row))).join(' ');
     return terms.every(term => combined.includes(term));

@@ -3,15 +3,15 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from src.agents.roleplay.customer_agent import CustomerResponseError
-from src.agents.roleplay.graph import (
+from backend.app.agents.roleplay.customer_agent import CustomerResponseError
+from backend.app.agents.roleplay.graph import (
     RoleplayScenarioNotFoundError,
     RoleplaySessionNotFoundError,
 )
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.api.practice import create_practice_router
-from src.api.practice_errors import PracticeAPIError, practice_exception_handler
-from src.services.practice import (
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.api.practice import create_practice_router
+from backend.app.api.practice_errors import PracticeAPIError, practice_exception_handler
+from backend.app.services.practice import (
     PracticeEvaluationUnavailableError,
     PracticeResultView,
     PracticeSessionView,
@@ -255,7 +255,7 @@ async def test_get_missing_session_returns_404(client):
     ],
 )
 async def test_message_conflicts_have_distinct_localized_codes(client, service, reason, code, detail):
-    from src.agents.roleplay.graph import RoleplaySessionConflictError
+    from backend.app.agents.roleplay.graph import RoleplaySessionConflictError
 
     service.message_error = RoleplaySessionConflictError(reason, code=code)
     response = await client.post("/api/v1/practice/session-1/message", json={"message": "Xin chào"})

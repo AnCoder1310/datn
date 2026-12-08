@@ -253,3 +253,8 @@
   .auth-primary, .auth-submit-arrow { transition: none; }
   .auth-spinner { animation: none; }
 }
+
+.auth-entry[data-customer-register] { --login-ink: var(--color-home-ink); }
+.auth-entry[data-customer-register] .auth-primary { border-radius: 24px; }
+.auth-entry[data-customer-register] .auth-primary:enabled { background: var(--color-home-ink); }
+.auth-entry[data-customer-register] .auth-primary:enabled:hover { background: var(--color-home-booking-action); }

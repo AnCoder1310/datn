@@ -14,8 +14,13 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-VN_TZ = timezone(timedelta(hours=7))
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if __package__ in (None, ""):
+    sys.path.insert(0, str(REPO_ROOT))
+
+from backend.app.security import redact_credentials, redact_log_entry  # noqa: E402
+
+VN_TZ = timezone(timedelta(hours=7))
 PROMPT_EVENTS = {
     "claude": "UserPromptSubmit",
     "gemini": "BeforeAgent",
@@ -101,78 +106,19 @@ def normalize(data: dict, tool: str) -> dict | None:
         "student": git("git config user.email"),
     }
 
-    if tool == "claude":
-        prompt = ""
-        # UserPromptSubmit: prompt is at top level
-        if event == "UserPromptSubmit":
-            prompt = data.get("prompt", "")[:1000]
-        # PostToolUse: extract from tool_input
-        elif isinstance(data.get("tool_input"), dict):
-            prompt = data["tool_input"].get("prompt") or data["tool_input"].get("content") or ""
-        base.update(
-            {
-                "prompt": prompt,
-                "tool_name": data.get("tool_name", ""),
-                "tool_input": data.get("tool_input") if event != "UserPromptSubmit" else None,
-                "tool_response": str(data.get("tool_response", ""))[:500],
-            }
-        )
+    # Redact the entire prompt before truncating to avoid exposing a partial key.
+    base["prompt"] = redact_credentials(prompt)[:1000]
+    if tool == "codex":
+        base["turn_id"] = data.get("turn_id") or data.get("turnId") or ""
+    elif tool in ("claude", "copilot"):
+        base["tool_name"] = data.get("tool_name") or data.get("toolName") or ""
+    # Attachment objects, filesystem paths and tool arguments are unnecessary
+    # for prompt evidence and can carry credentials or personal data.
+    return redact_log_entry(base)
 
-    elif tool == "gemini":
-        if event == "BeforeAgent":
-            prompt = data.get("prompt", "")[:1000]
-            base.update({"prompt": prompt})
-        else:
-            req = data.get("request", {})
-            contents = req.get("contents", [])
-            prompt = ""
-            for c in reversed(contents):
-                for part in c.get("parts", []):
-                    if part.get("text"):
-                        prompt = part["text"][:1000]
-                        break
-                if prompt:
-                    break
-            resp = data.get("response", {})
-            answer = ""
-            try:
-                answer = resp["candidates"][0]["content"]["parts"][0]["text"][:500]
-            except Exception:
-                pass
-            base.update({"prompt": prompt, "response_summary": answer})
 
-    elif tool == "codex":
-        base.update(
-            {
-                "prompt": data.get("prompt", "")[:1000],
-                "turn_id": (data.get("turn_id") or data.get("turnId") or ""),
-                "transcript_path": (data.get("transcript_path") or data.get("transcriptPath") or ""),
-            }
-        )
-
-    elif tool == "cursor":
-        base.update(
-            {
-                "prompt": data.get("prompt", "")[:1000],
-                "files_context": data.get("attachments", []),
-            }
-        )
-
-    elif tool == "copilot":
-        base.update(
-            {
-                "prompt": data.get("prompt", "")[:1000],
-                "tool_name": data.get("toolName", ""),
-                "tool_args": data.get("toolArgs"),
-            }
-        )
-
-    # Log only actual user prompts. Lifecycle/tool events and empty submissions
-    # are not evidence of a user request.
-    if not isinstance(base.get("prompt"), str) or not base["prompt"].strip():
-        return None
-
-    return base
+def private_log_file(path, flags):
+    return os.open(path, flags, 0o600)
 
 
 def main():
@@ -199,7 +145,7 @@ def main():
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "session.jsonl"
 
-    with open(log_file, "a", encoding="utf-8") as f:
+    with open(log_file, "a", encoding="utf-8", opener=private_log_file) as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
     # Hook consumers such as Gemini require JSON on stdout. Codex validates

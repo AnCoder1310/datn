@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, ChevronRight, MapPin, MessageCircle, Phone, RefreshCw, Search } from 'lucide-react';
 import { salesCopilotApi } from '../../api/salesCopilotApi';
 import { useLoad } from '../../hooks/useLoad';
-import { VINFAST_SHOWCASE_MODELS } from '../../data/vehicleShowcaseData';
 
 import { clock, dateInput, formatAppointment } from './customerPortalDates';
 
@@ -11,6 +10,8 @@ const automaticLabel = 'Hệ thống đề xuất tư vấn viên';
 
 function AdvisorChoices({ directory, choice, onChoose, disabled, reload, error }) {
   const advisors = directory?.advisors || [];
+  const canChoose = advisors.some(advisor => advisor.selectable);
+  const canReceiveNow = advisors.some(advisor => advisor.available_now);
   return <fieldset className="cp-booking-advisor"><legend>Tư vấn viên</legend>
     {directory?.current_advisor_name && <p className="cp-meta">Đang phụ trách · {directory.current_advisor_name}</p>}
     {error ? <p role="alert">{error} <button type="button" className="cp-link" onClick={reload}>Thử lại</button></p>
@@ -30,16 +31,18 @@ function AdvisorChoices({ directory, choice, onChoose, disabled, reload, error }
           </span>
           <span className="cp-presence" data-online={advisor.online}>{advisor.online ? 'Online' : 'Offline'}</span>
         </label>)}
-        {!advisors.some(advisor => advisor.available_now) && <p>Showroom chưa có tư vấn viên có thể tiếp nhận ngay. Bạn có thể gửi yêu cầu chờ phân công hoặc xem showroom khác.</p>}
+        {!canChoose ? <p>Hiện chưa thể chọn tư vấn viên tại showroom này. Bạn có thể để hệ thống đề xuất và gửi yêu cầu chờ phân công.</p>
+          : !canReceiveNow && <p>Bạn vẫn có thể chọn tư vấn viên. Nếu gửi yêu cầu bây giờ, yêu cầu có thể phải chờ đến ca tiếp nhận.</p>}
       </>}
   </fieldset>;
 }
 
-export function CustomerBooking({ currentUser, profile, initial, onDone, onChat, onAppointments, advisorConversationId }) {
+export function CustomerBooking({ currentUser, profile, initial, onDone, onChat, onAppointments, advisorConversationId, embedded = false, models }) {
   const { kind, model: initialModel, appointment } = initial;
   const rooms = useLoad(() => salesCopilotApi.getCustomerShowrooms(kind, appointment?.id));
   const [model, setModel] = useState(initialModel || '');
-  const [roomId, setRoomId] = useState('');
+  const [selectedRoomId, setRoomId] = useState(initial.showroomId || '');
+  const roomId = rooms.data?.some((room) => room.id === selectedRoomId) ? selectedRoomId : '';
   const [roomSearch, setRoomSearch] = useState('');
   const [advisorId, setAdvisorId] = useState('');
   const [day, setDay] = useState('');
@@ -50,7 +53,8 @@ export function CustomerBooking({ currentUser, profile, initial, onDone, onChat,
   const reserveInFlight = useRef(false);
   const mounted = useRef(false);
   const [name, setName] = useState(currentUser.display_name);
-  const [phone, setPhone] = useState(profile?.phone || '');
+  const [enteredPhone, setPhone] = useState(null);
+  const phone = enteredPhone ?? profile?.phone ?? '';
   const [notes, setNotes] = useState('');
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -95,6 +99,7 @@ export function CustomerBooking({ currentUser, profile, initial, onDone, onChat,
     };
   }, [hold, reloadSlots]);
   const room = rooms.data?.find((item) => item.id === roomId);
+  const selectedRoomAccepting = roster ? roster.advisors.some(advisor => advisor.selectable) : room?.accepting;
   const matchingRooms = (rooms.data || []).filter((item) => item.id === roomId
     || searchText([item.name, item.address, item.city].filter(Boolean).join(' ')).includes(searchText(roomSearch.trim())));
   const selectedAdvisor = roster?.advisors.find(advisor => advisor.id === advisorId);
@@ -195,9 +200,11 @@ export function CustomerBooking({ currentUser, profile, initial, onDone, onChat,
     </div>
   </section>;
 
-  return <section className="cp-booking">
+  const availableModels = models || [];
+
+  return <section className={`cp-booking${embedded ? ' cp-booking-embedded' : ''}`}>
     <div className="cp-page-title cp-title-actions">
-      <div><h1>{title}</h1>
+      <div>{embedded ? <h3>{title}</h3> : <h1>{title}</h1>}
         {!!rooms.data?.length && <p>Chọn showroom và ngày để xem giờ trống theo giờ Việt Nam.</p>}</div>
       {!appointment && <button className="cp-secondary" type="button" onClick={onAppointments}><CalendarDays size={17} /> Xem lịch và yêu cầu đã gửi</button>}
     </div>
@@ -218,7 +225,7 @@ export function CustomerBooking({ currentUser, profile, initial, onDone, onChat,
         {bookingId ? <strong>{appointment.title}</strong> : <div className="cp-field"><label htmlFor="cp-booking-model">Dòng xe {kind === 'test_drive' ? '' : '(tùy chọn)'}</label>
           <select id="cp-booking-model" value={model} required={kind === 'test_drive'} onChange={(event) => setModel(event.target.value)} disabled={busy}>
             <option value="">Chọn dòng xe</option>
-            {VINFAST_SHOWCASE_MODELS.map((item) => <option key={item.key}>{item.key}</option>)}
+            {availableModels.map((value) => <option key={value}>{value}</option>)}
           </select>
         </div>}
         {(rooms.data?.length || 0) > 1 && <label className="cp-search cp-showroom-search"><Search size={18} aria-hidden="true" />
@@ -228,10 +235,11 @@ export function CustomerBooking({ currentUser, profile, initial, onDone, onChat,
           <select id="cp-booking-showroom" value={roomId} required onChange={(event) => { setRoomId(event.target.value); setAdvisorId(''); clearSlot(); }} disabled={busy || reserving}>
             <option value="">Chọn showroom</option>
             {matchingRooms.map((item) => <option value={item.id} key={item.id}>
-              {item.name}{item.accepting === false ? ' · Có thể gửi yêu cầu chờ' : ''}</option>)}
+              {item.name}{(item.id === roomId ? selectedRoomAccepting : item.accepting) === false ? ' · Có thể gửi yêu cầu chờ' : ''}</option>)}
           </select>
         </div>
         {!matchingRooms.length && <p>Chưa tìm thấy showroom phù hợp.</p>}
+        {selectedRoomId && !roomId && <p role="status">Showroom đã chọn chưa tiếp nhận loại yêu cầu này. Bạn có thể chọn showroom khác.</p>}
         {room?.address && <p className="cp-meta"><MapPin size={16} /> {room.address}</p>}
         {room?.phone && <p className="cp-meta"><Phone size={16} /> {room.phone}</p>}
         {roomId && !bookingId && <AdvisorChoices directory={roster} choice={advisorId} disabled={busy || reserving}

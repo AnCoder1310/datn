@@ -1,7 +1,7 @@
 import { ManagerPageHeading } from './ManagerPageHeading';
 import { liveApi } from '../../api/liveApi';
 import { useLiveEvent } from '../../realtime/useLiveEvent';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   Bell,
   CheckCircle2,
@@ -14,12 +14,15 @@ import {
 } from 'lucide-react';
 import { DataTable } from '../common/DataTable';
 import { AdminDialog } from '../common/AdminDialog';
+import { ManagerAdvisorSchedule } from './ManagerAdvisorSchedule';
+import { ShowroomManagerAccounts } from './ShowroomManagerAccounts';
 import { managerApi } from '../../api/managerApi';
 import { useLoad } from '../../hooks/useLoad';
 import { fmtScore } from '../../utils/scoreFormat';
 
 const activityLabel = { available: 'Đang online · Sẵn sàng', busy: 'Đang online · Đang bận',
   roleplay: 'Đang online · Luyện tập', conversation: 'Đang online · Đang tư vấn' };
+const handoverReminder = 'Hãy bàn giao khách hàng đang phục vụ trước khi vô hiệu hóa.';
 
 function NoticeForm({ advisors }) {
   const [status, setStatus] = useState('');
@@ -59,6 +62,7 @@ function NoticeForm({ advisors }) {
 }
 
 export function ManagerAccountsView() {
+  const accountStatusDescriptionId = useId();
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -71,23 +75,33 @@ export function ManagerAccountsView() {
   const routing = useLoad(() => managerApi.getAssignmentOverview({ pageSize: 1 }), 'account-routing');
 
   const { data, status: listStatus, error: listError, reload: loadAdvisors } = useLoad(
-    managerApi.getAdvisors, 'advisor-accounts', 'Không thể tải danh sách tư vấn viên.',
+    managerApi.getAdvisorAccounts, 'advisor-accounts', 'Không thể tải danh sách tư vấn viên.',
   );
+  const stats = useLoad(managerApi.getAdvisors, 'advisor-practice-summary');
   const presence = useLoad(liveApi.presence, 'advisor-presence');
   useLiveEvent(({ event_type, payload }) => {
     const ready = event_type === 'live.ready';
     if (ready || event_type === 'presence.changed') presence.reload();
-    if (ready || (event_type === 'manager.changed' && ['practice', 'account'].includes(payload.state))) loadAdvisors();
+    if (ready || (event_type === 'manager.changed' && ['practice', 'account'].includes(payload.state))) {
+      loadAdvisors();
+      stats.reload();
+    }
     if (ready || (event_type === 'manager.changed' && ['lead', 'practice', 'account'].includes(payload.state))) {
       routing.reload();
       showrooms.reload();
     }
   });
-  const advisors = data || [];
+  const statsById = Object.fromEntries((stats.data || []).map(row => [row.advisor_id, row]));
+  const accounts = (data || []).map(account => ({
+    ...statsById[account.user_id], ...account, advisor_id: account.user_id,
+  }));
+  const advisors = accounts.filter(account => account.active);
   const activeShowrooms = (showrooms.data || []).filter(room => room.status === 'active');
   const routingById = Object.fromEntries((routing.data?.advisors || []).map(item => [item.id, item]));
   const creating = useRef(false);
   const [editing, setEditing] = useState(null);
+  const [statusTarget, setStatusTarget] = useState(null);
+  const [schedule, setSchedule] = useState(null);
   const [editName, setEditName] = useState('');
   const [editError, setEditError] = useState('');
   const [editBusy, setEditBusy] = useState(false);
@@ -107,6 +121,26 @@ export function ManagerAccountsView() {
       loadAdvisors();
     } catch (failure) {
       setEditError(failure.message || 'Không thể cập nhật tên tư vấn viên.');
+    } finally {
+      renameBusy.current = false;
+      setEditBusy(false);
+    }
+  }
+
+  async function changeStatus() {
+    if (renameBusy.current) return;
+    renameBusy.current = true;
+    setEditBusy(true);
+    setEditError('');
+    try {
+      await managerApi.setAdvisorActive(statusTarget.advisor_id, !statusTarget.active);
+      if (schedule?.advisor_id === statusTarget.advisor_id) setSchedule(null);
+      setEditSuccess(statusTarget.active ? 'Đã vô hiệu hóa tài khoản.' : 'Đã khôi phục tài khoản.');
+      setStatusTarget(null);
+      loadAdvisors();
+      routing.reload();
+    } catch (error) {
+      setEditError(error.message || 'Không thể cập nhật trạng thái tài khoản.');
     } finally {
       renameBusy.current = false;
       setEditBusy(false);
@@ -159,17 +193,27 @@ export function ManagerAccountsView() {
     { id: 'name', label: 'Tư vấn viên', required: true, sortable: true, value: row => row.display_name },
     { id: 'username', label: 'Tên đăng nhập', sortable: true, value: row => row.username },
     { id: 'id', label: 'Mã tài khoản', hidden: true, value: row => row.advisor_id },
-    { id: 'showrooms', label: 'Showroom', value: row => routing.data
-      ? routingById[row.advisor_id]?.showrooms?.join(', ') || 'Chưa gán showroom' : 'Chưa rõ' },
+    { id: 'showrooms', label: 'Showroom', value: row => showrooms.data
+      ? showrooms.data.filter(room => room.advisor_ids.includes(row.advisor_id)).map(room => room.name).join(', ') || 'Chưa gán showroom' : 'Chưa rõ' },
+    { id: 'active', label: 'Tài khoản', value: row => row.active ? 'Hoạt động' : 'Đã vô hiệu hóa' },
     { id: 'qualified', label: 'Nhận khách thật', value: row => routing.status !== 'ready' ? 'Chưa rõ'
       : routingById[row.advisor_id]?.qualified ? 'Đủ điều kiện' : 'Chưa đủ điều kiện' },
-    { id: 'sessions', label: 'Bài luyện', sortable: true, value: row => row.completed_sessions || 0 },
+    { id: 'sessions', label: 'Bài luyện', sortable: true, value: row => row.completed_sessions,
+      render: row => row.completed_sessions ?? '—' },
     { id: 'average', label: 'Điểm TB', sortable: true, value: row => row.average_score,
       render: row => row.average_score == null ? '—' : `${fmtScore(row.average_score)} / 3` },
     { id: 'presence', label: 'Trực tuyến', value: row => presence.status === 'ready' ? online(row) || 'Ngoại tuyến' : 'Chưa rõ' },
-    { id: 'actions', label: 'Thao tác', required: true, render: row => <button type="button" onClick={() => {
-      setEditName(row.display_name); setEditError(''); setEditSuccess(''); setEditing(row);
-    }}>Sửa tên</button> },
+    { id: 'actions', label: 'Thao tác', required: true, render: row => <div className="showroom-actions">
+      {row.active && <>
+        <button type="button" onClick={() => {
+          setEditName(row.display_name); setEditError(''); setEditSuccess(''); setEditing(row);
+        }}>Sửa tên</button>
+        <button type="button" onClick={() => setSchedule(row)}>Lịch làm việc</button>
+      </>}
+      <button type="button" onClick={() => {
+        setEditError(''); setEditSuccess(''); setStatusTarget(row);
+      }}>{row.active ? 'Vô hiệu hóa' : 'Khôi phục'}</button>
+    </div> },
   ];
 
   return (
@@ -181,6 +225,7 @@ export function ManagerAccountsView() {
           <Plus size={17} aria-hidden="true" /> {showCreate ? 'Ẩn biểu mẫu' : 'Tạo tài khoản tư vấn viên'}
         </button>
       </ManagerPageHeading>
+      <ShowroomManagerAccounts showrooms={showrooms.data || []} />
 
       {created && <div className="manager-account-success-banner" role="status">
         <CheckCircle2 size={16} aria-hidden="true" />
@@ -196,18 +241,35 @@ export function ManagerAccountsView() {
             <div className="manager-card-head-title">
               <UsersRound size={18} className="manager-card-icon" />
               <div>
-                <h2>Danh sách tư vấn viên ({advisors.length})</h2>
+                <h2>Danh sách tư vấn viên ({accounts.length})</h2>
                 <p>{presence.status === 'ready' ? `${Object.keys(presence.data || {}).length} trực tuyến` : 'Đang cập nhật trạng thái'}</p>
               </div>
             </div>
 
           </div>
-          <DataTable id="accounts" title="Danh sách tư vấn viên" rows={advisors} columns={columns} rowKey={row => row.advisor_id}
+          <DataTable id="accounts" title="Danh sách tư vấn viên" rows={accounts} columns={columns} rowKey={row => row.advisor_id}
             status={listStatus} error={listError} onRefresh={loadAdvisors} empty="Chưa có tài khoản tư vấn viên."
+            bulkDisabled={editBusy}
+            bulkActions={[
+              { id: 'disable', label: 'Vô hiệu hóa', danger: true, eligible: row => row.active,
+                description: `Các phiên đăng nhập sẽ kết thúc. ${handoverReminder}`,
+                run: row => managerApi.setAdvisorActive(row.advisor_id, false) },
+              { id: 'restore', label: 'Khôi phục', eligible: row => !row.active,
+                description: 'Tư vấn viên được khôi phục sẽ có thể đăng nhập lại.',
+                run: row => managerApi.setAdvisorActive(row.advisor_id, true) },
+            ]}
+            onBulkComplete={() => { loadAdvisors(); routing.reload(); }}
             searchLabel="Tìm theo họ tên, tên đăng nhập hoặc mã…"
-            filters={presence.status === 'ready' ? [{ id: 'presence', label: 'Tất cả trạng thái trực tuyến',
+            filters={[{ id: 'active', label: 'Tất cả trạng thái tài khoản',
+              options: [{ value: 'active', label: 'Hoạt động' }, { value: 'inactive', label: 'Đã vô hiệu hóa' }],
+              value: row => row.active ? 'active' : 'inactive' },
+              ...(showrooms.data?.length ? [{ id: 'showroom', label: 'Tất cả showroom',
+                options: showrooms.data.map(room => ({ value: room.id, label: room.name })),
+                predicate: (row, value) => showrooms.data.some(room => room.id === value && room.advisor_ids.includes(row.advisor_id)),
+              }] : []),
+              ...(presence.status === 'ready' ? [{ id: 'presence', label: 'Tất cả trạng thái trực tuyến',
               options: [{ value: 'online', label: 'Trực tuyến' }, { value: 'offline', label: 'Ngoại tuyến' }],
-              value: row => online(row) ? 'online' : 'offline' }] : []} />
+              value: row => online(row) ? 'online' : 'offline' }] : [])]} />
         </section>
         {showCreate && <section className="manager-accounts-card manager-account-form-card">
           <div className="manager-accounts-card-head">
@@ -305,7 +367,34 @@ export function ManagerAccountsView() {
         </section>}
 
       </div>
+      {schedule && accounts.some(row => row.advisor_id === schedule.advisor_id && row.active) &&
+        <ManagerAdvisorSchedule key={schedule.advisor_id} advisor={schedule} showrooms={showrooms.data || []} onClose={() => setSchedule(null)} />}
       {editSuccess && <p role="status" className="admin-success">{editSuccess}</p>}
+      {statusTarget && <AdminDialog title={statusTarget.active ? 'Vô hiệu hóa tài khoản' : 'Khôi phục tài khoản'}
+        busy={editBusy} className="admin-compact-dialog" descriptionId={accountStatusDescriptionId}
+        onClose={() => setStatusTarget(null)}>
+        <div className="admin-dialog-identity">
+          <span className="admin-dialog-avatar" aria-hidden="true"><User size={20} /></span>
+          <div><strong>{statusTarget.display_name}</strong><span className="admin-dialog-handle">{statusTarget.username}</span></div>
+        </div>
+        <div id={accountStatusDescriptionId}>
+          <p className="admin-dialog-description">
+            {statusTarget.active ? 'Các phiên đăng nhập sẽ kết thúc. Lịch sử tư vấn và luyện tập được giữ lại.'
+              : 'Tư vấn viên sẽ có thể đăng nhập lại.'}
+          </p>
+          {statusTarget.active && <p className="admin-dialog-handover-reminder"
+            role={editError === handoverReminder ? 'alert' : undefined}>{handoverReminder}</p>}
+        </div>
+        {editError && (!statusTarget.active || editError !== handoverReminder) &&
+          <p role="alert" className="admin-table-error">{editError}</p>}
+        <div className="admin-dialog-actions">
+          <button type="button" className="md-btn md-btn--outline" disabled={editBusy} onClick={() => setStatusTarget(null)}>Hủy</button>
+          <button type="button" className={`md-btn ${statusTarget.active ? 'md-btn--danger' : 'md-btn--primary'}`}
+            disabled={editBusy} onClick={changeStatus}>
+            {editBusy ? 'Đang lưu…' : statusTarget.active ? 'Vô hiệu hóa' : 'Khôi phục'}
+          </button>
+        </div>
+      </AdminDialog>}
       {editing && <AdminDialog title="Sửa tên tư vấn viên" busy={editBusy} onClose={() => setEditing(null)}>
         <form onSubmit={rename}>
           <label>Họ tên hiển thị<input value={editName} maxLength={200} required disabled={editBusy}

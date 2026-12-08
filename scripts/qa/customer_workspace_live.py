@@ -1,4 +1,4 @@
-"""Real Chrome smoke against Vite/backend/DB; no mocked frontend requests.
+"""Real Chrome smoke against Next.js, FastAPI and a database; no mocked frontend requests.
 
 Uses an isolated headless browser and the configured demo login through the normal API.
 Does not access the user's browser profile or send anything to external chat channels.
@@ -17,7 +17,7 @@ import httpx
 from dotenv import dotenv_values
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from src.config import get_settings
+from backend.app.config import get_settings
 
 ROOT = Path(__file__).resolve().parents[2] / ".tmp"
 ROOT.mkdir(exist_ok=True)

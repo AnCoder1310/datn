@@ -23,9 +23,9 @@ def tree_hash(root):
 
 
 def runtime_configuration():
-    from src.config import get_settings
+    from backend.app.config import get_settings
 
-    settings = get_settings().model_dump()
+    settings = get_settings().model_dump(mode="json")
     return {
         k: v
         for k, v in settings.items()
@@ -48,7 +48,7 @@ def runtime_configuration():
 
 def identity(config: RunConfig):
     return {
-        "runtime_hash": tree_hash(REPO / "src")[0],
+        "runtime_hash": tree_hash(REPO / "backend/app")[0],
         "evaluator_hash": tree_hash(REPO / "eval/copilot_eval")[0],
         "benchmark_hash": digest(config.dataset),
         "corpus_hash": digest(config.corpus),
@@ -116,11 +116,11 @@ def capture_hashes(output, cases):
 async def execute(config: RunConfig):
     import psutil
 
-    from src.agents.copilot.graph import copilot_agent
-    from src.agents.copilot.runtime import RuntimeBudget
-    from src.config import get_settings
-    from src.knowledge.index_readiness import check_copilot_index
-    from src.observability import TelemetryService, graph_config
+    from backend.app.agents.copilot.graph import copilot_agent
+    from backend.app.agents.copilot.runtime import RuntimeBudget
+    from backend.app.config import get_settings
+    from backend.app.knowledge.index_readiness import check_copilot_index
+    from backend.app.observability import TelemetryService, graph_config
 
     output = writable(config.run_dir)
     dataset, audit = validate_inputs(config, output / "preflight/audit-validation.json")
@@ -175,14 +175,14 @@ async def execute(config: RunConfig):
                 "benchmark_before_hash": audit["benchmark_before"],
                 "preflight_hash": digest(preflight_path),
                 "python": platform.python_version(),
-                "runtime_files": tree_hash(REPO / "src")[1],
+                "runtime_files": tree_hash(REPO / "backend/app")[1],
                 "evaluator_files": tree_hash(REPO / "eval/copilot_eval")[1],
                 "valid_cases": sum(c.get("audit_status") == "valid" for c in cases),
                 "invalid_cases": sum(c.get("audit_status") != "valid" for c in cases),
             },
         )
         with zipfile.ZipFile(output / "evaluation-snapshot.zip", "x", zipfile.ZIP_DEFLATED) as archive:
-            for folder in (REPO / "src", REPO / "eval/copilot_eval"):
+            for folder in (REPO / "backend/app", REPO / "eval/copilot_eval"):
                 for p in folder.rglob("*.py"):
                     archive.write(p, p.relative_to(REPO).as_posix())
             for name, p in (

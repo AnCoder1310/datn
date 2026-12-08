@@ -5,8 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.config import get_settings
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.config import get_settings
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
 
 
 def migrate():

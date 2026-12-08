@@ -3,7 +3,7 @@
 import asyncio
 import httpx
 
-from src.main import app
+from backend.app.main import app
 
 async def run_demo():
     print("=" * 60)

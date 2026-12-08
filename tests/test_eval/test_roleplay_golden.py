@@ -89,7 +89,7 @@ def test_aggregation():
 def test_early_termination(monkeypatch, terminal, conflict):
     import asyncio
 
-    import src.integrations.practice_runtime as runtime
+    import backend.app.integrations.practice_runtime as runtime
 
     class ConflictError(Exception):
         pass

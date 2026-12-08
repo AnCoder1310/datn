@@ -6,6 +6,7 @@
 report/
 frontend/
 data/chroma/
+data/voice-models/
 data/*.db
 .venv
 __pycache__

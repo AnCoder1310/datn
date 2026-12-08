@@ -41,7 +41,7 @@ if hasattr(sys.stderr, "reconfigure"):
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.agents.roleplay.state import (  # noqa: E402
+from backend.app.agents.roleplay.state import (  # noqa: E402
     AdvisorFactualClaim,
     ConversationStage,
     EvaluationStatus,
@@ -49,12 +49,12 @@ from src.agents.roleplay.state import (  # noqa: E402
     RoleplayState,
     TerminationStatus,
 )
-from src.config import get_settings  # noqa: E402
-from src.integrations.auth_repository import SQLAuthRepository  # noqa: E402
-from src.integrations.practice_persistence import SQLCheckpointRepository, normalize_database_url  # noqa: E402
-from src.integrations.practice_records import SQLPracticeRecordsRepository  # noqa: E402
-from src.models.auth import UserRole  # noqa: E402
-from src.models.evaluation import (  # noqa: E402
+from backend.app.config import get_settings  # noqa: E402
+from backend.app.integrations.auth_repository import SQLAuthRepository  # noqa: E402
+from backend.app.integrations.practice_persistence import SQLCheckpointRepository, normalize_database_url  # noqa: E402
+from backend.app.integrations.practice_records import SQLPracticeRecordsRepository  # noqa: E402
+from backend.app.models.auth import UserRole  # noqa: E402
+from backend.app.models.evaluation import (  # noqa: E402
     CheckVerdict,
     CriterionEvaluation,
     CriterionStatus,
@@ -67,8 +67,8 @@ from src.models.evaluation import (  # noqa: E402
     SessionEvaluationResult,
     TranscriptEvidence,
 )
-from src.services.auth import AuthService  # noqa: E402
-from src.services.practice_records import (  # noqa: E402
+from backend.app.services.auth import AuthService  # noqa: E402
+from backend.app.services.practice_records import (  # noqa: E402
     ManagerReviewDecision,
     ScoreOverride,
     approved_evaluation,

@@ -31,9 +31,12 @@ export class LiveClient {
     this.stop();
     this.attempts = 0;
     this.owner = owner;
-    this.controller = new AbortController();
+    const controller = new AbortController();
+    this.controller = controller;
     this.cursor = null;
-    this.open();
+    queueMicrotask(() => {
+      if (this.controller === controller && !controller.signal.aborted) this.open();
+    });
   }
 
   stop() {
@@ -48,9 +51,11 @@ export class LiveClient {
   cleanupSocket() {
     clearInterval(this.heartbeat);
     if (this.socket) {
-      this.socket.onclose = null;
-      this.socket.onmessage = null;
-      this.socket.close();
+      const socket = this.socket;
+      socket.onclose = null;
+      socket.onmessage = null;
+      if (socket.readyState === 0) socket.onopen = () => socket.close();
+      else socket.close();
       this.socket = null;
     }
     this.connected = false;

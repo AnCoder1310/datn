@@ -379,23 +379,23 @@ Bên cạnh luồng tra cứu RAG 9-node dùng chung cho cả màn hình **Hỏi
 
 ```mermaid
 flowchart TB
-  subgraph FE["Frontend (React / Vite — frontend/src/components/copilot/)"]
+  subgraph FE["Frontend (Next.js / React — frontend/src/components/copilot/)"]
     DASH["DashboardView.jsx\n(KPI Strip, Funnel, Danh sách việc & Khách chờ)"]
     CW["CustomerWorkspace.jsx\n(3-Column CRM, Chat, AI Context Drawer)"]
     CAL["CalendarView.jsx\n(Lịch tuần 7 ngày, Lịch hẹn & Đầu việc)"]
     QA["CopilotView.jsx\n(Tra cứu RAG & Trích dẫn nguồn)"]
   end
 
-  subgraph API["FastAPI Routers (src/api/)"]
+  subgraph API["FastAPI Routers (backend/app/api/)"]
     CP_API["copilot.py\n(/api/v1/copilot/*)"]
     SC_API["sales_copilot.py\n(/api/v1/sales-copilot/*)"]
   end
 
   subgraph CORE["Core Services & LangGraph Workflows"]
-    GRAPH["Copilot 9-Node LangGraph\n(src/agents/copilot/graph.py)"]
-    INTEL["IntelligenceEngine\n(src/services/intelligence_engine.py)"]
-    DRAFT["SalesCopilotAssistant\n(src/services/sales_copilot_assistant.py)"]
-    AGENDA["SalesAgendaService\n(src/services/sales_agenda_service.py)"]
+    GRAPH["Copilot 9-Node LangGraph\n(backend/app/agents/copilot/graph.py)"]
+    INTEL["IntelligenceEngine\n(backend/app/services/intelligence_engine.py)"]
+    DRAFT["SalesCopilotAssistant\n(backend/app/services/sales_copilot_assistant.py)"]
+    AGENDA["SalesAgendaService\n(backend/app/services/sales_agenda_service.py)"]
     RET["RetrievalService\n(Hybrid Dense pgvector + BM25 + RRF)"]
   end
 

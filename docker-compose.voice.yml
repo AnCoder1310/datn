@@ -1,0 +1,55 @@
+# Add this overlay to docker-compose.yml or docker-compose.prod.yml for local Voice AI.
+services:
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.19}
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_MODELS: /models
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - type: bind
+        source: ${LOCAL_VOICE_MODELS_HOST_DIR:-./data/voice-models}/ollama
+        target: /models
+        bind:
+          create_host_path: false
+    networks:
+      - voice_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+      start_period: 15s
+
+  backend:
+    build:
+      args:
+        INSTALL_LOCAL_VOICE: "1"
+    environment:
+      PRACTICE_CALL_BACKEND: local
+      LOCAL_VOICE_DIALOGUE_URL: http://ollama:11434
+      LOCAL_VOICE_DIALOGUE_MODEL: ${LOCAL_VOICE_DIALOGUE_MODEL:-qwen2.5:7b}
+      LOCAL_VOICE_DIALOGUE_TIMEOUT_SECONDS: ${LOCAL_VOICE_DIALOGUE_TIMEOUT_SECONDS:-90}
+      LOCAL_VOICE_MODELS_DIR: /app/data/voice-models
+      LOCAL_VOICE_TTS: ${LOCAL_VOICE_TTS:-vieneu}
+      LOCAL_VOICE_TTS_THREADS: ${LOCAL_VOICE_TTS_THREADS:-4}
+      HF_HOME: /app/data/voice-models/vieneu-docker-cache
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - type: bind
+        source: ${LOCAL_VOICE_MODELS_HOST_DIR:-./data/voice-models}
+        target: /app/data/voice-models
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - voice_network
+    depends_on:
+      ollama:
+        condition: service_healthy
+        required: false
+
+networks:
+  voice_network:
+    internal: true

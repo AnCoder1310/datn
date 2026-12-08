@@ -164,7 +164,7 @@ export function KnowledgeView({ sourceDocumentId, sourceReference, initialTab = 
   useEffect(() => {
     if (!sourceDocumentId) return;
     let active = true;
-    copilotApi.getSource(sourceDocumentId)
+    copilotApi.getSource(sourceDocumentId, null, sourceReference?.effective_to)
       .then((document) => {
         if (!active) return;
         verifySourceReference(document, sourceReference);

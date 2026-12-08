@@ -107,3 +107,27 @@ def test_configured_windows_hook_preserves_utf8(tmp_path, through_powershell):
     assert result.returncode == 0, result.stderr
     entry = json.loads((tmp_path / "session.jsonl").read_text(encoding="utf-8"))
     assert entry["prompt"] == payload["prompt"]
+
+
+def test_hook_redacts_multiline_and_prefixed_credentials_before_truncation(monkeypatch):
+    monkeypatch.setattr(log_hook, "git", lambda _command: "P-043.git")
+    values = (
+        "gsk_" + "r" * 48,
+        "AQ." + "q" * 38,
+        "synthetic passphrase with spaces",
+        "synthetic-cookie-a; extra=synthetic-cookie-b",
+    )
+    prompt = "\n".join([
+        values[0], values[1], f"Password: {values[2]}", f"Cookie: {values[3]}",
+        "a" * 790 + " " + "sk-proj-" + "z" * 128,
+    ])
+    entry = log_hook.normalize({
+        "hookEventName": "UserPromptSubmit",
+        "prompt": prompt,
+        "transcriptPath": "synthetic-private-path",
+        "toolArgs": {"password": "synthetic-nested-value"},
+    }, "codex")
+    serialized = json.dumps(entry)
+    assert "[SECRET]" in serialized
+    assert not any(value in serialized for value in (*values, "synthetic-cookie-b", "synthetic-private-path",
+                                                      "synthetic-nested-value", "sk-proj-"))

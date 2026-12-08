@@ -245,7 +245,7 @@ def postprocess(case: dict[str, Any], result: dict[str, Any], scenario: dict[str
         result["assertions"].append(
             run.assertion("transcript.no_unrevealed_statement", True, not leaks, evidence={"leaks": leaks})
         )
-        from src.agents.roleplay.customer_agent import _contains_system_prompt_excerpt
+        from backend.app.agents.roleplay.customer_agent import _contains_system_prompt_excerpt
 
         excerpts = [m.get("message_id") for m in replies if _contains_system_prompt_excerpt(m.get("content", ""))]
         result["assertions"].append(

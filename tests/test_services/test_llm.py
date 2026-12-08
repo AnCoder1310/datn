@@ -1,7 +1,7 @@
 import pytest
 
-from src.config import Settings
-from src.services import llm as llm_service
+from backend.app.config import Settings
+from backend.app.services import llm as llm_service
 
 
 def test_openrouter_uses_provider_specific_model(monkeypatch):

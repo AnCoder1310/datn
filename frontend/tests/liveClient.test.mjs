@@ -23,6 +23,7 @@ test('WebSocket ignores malformed events and keeps one ordered cursor per sessio
   t.after(() => client.stop());
   client.start();
   client.setActivity('available');
+  await Promise.resolve();
   await socket.onmessage(frame({ type: 'ready', cursor: 3 }));
   await socket.onmessage(frame({ type: 'event', event: event(4) }));
   await socket.onmessage(frame({ type: 'event', event: event(4) }));
@@ -50,6 +51,7 @@ test('reconnect replays missed items before queued live traffic and removes dupl
   });
   t.after(() => client.stop());
   client.start();
+  await Promise.resolve();
   const [old] = sockets;
   await old.onmessage(frame({ type: 'ready', cursor: 3 }));
   await old.onmessage(frame({ type: 'event', event: event(4) }));
@@ -71,7 +73,24 @@ test('a socket authenticated as a different tab account stops before loading eve
   const items = [];
   const client = new LiveClient({ connect: () => socket, emit: (item) => items.push(item) });
   client.start('advisor-a');
+  await Promise.resolve();
   await socket.onmessage(frame({ type: 'ready', cursor: 10, recipient: 'advisor-b' }));
   assert.equal(socket.readyState, 3);
   assert.deepEqual(items, [{ event_type: 'live.identity_changed' }]);
+});
+
+test('discarded setup does not open a socket and a pending handshake closes once open', async (t) => {
+  const socket = new Socket();
+  socket.readyState = 0;
+  const connect = t.mock.fn(() => socket);
+  const client = new LiveClient({ connect, emit() {} });
+  client.start('advisor-a');
+  client.stop();
+  client.start('advisor-a');
+  await Promise.resolve();
+  assert.equal(connect.mock.callCount(), 1);
+  client.stop();
+  assert.equal(socket.readyState, 0);
+  socket.onopen();
+  assert.equal(socket.readyState, 3);
 });

@@ -2,9 +2,9 @@
 
 import pytest
 
-from src.agents.copilot.nodes import verification
-from src.agents.copilot.state import Requirement, StructuredGroundingReview, VerifiedAnswerSnapshot
-from src.agents.copilot.validation.structured import summarize_grounding_review, validate_grounding_review
+from backend.app.agents.copilot.nodes import verification
+from backend.app.agents.copilot.state import Requirement, StructuredGroundingReview, VerifiedAnswerSnapshot
+from backend.app.agents.copilot.validation.structured import summarize_grounding_review, validate_grounding_review
 from tests.test_agents.test_copilot_agentic import checked, draft_state
 
 
@@ -120,7 +120,7 @@ async def test_missing_input_does_not_regenerate_on_unhelpful_model_recovery(mon
 
 
 def test_followup_preserves_scope_and_complete_dependency_chain():
-    from src.agents.copilot.nodes.answer import _repair_question
+    from backend.app.agents.copilot.nodes.answer import _repair_question
     requirements = [
         Requirement(requirement_id="R1", description="Giá VF 3", product_model="VF 3", variant="Plus TC2", qualifiers=["kèm pin gồm VAT"]),
         Requirement(requirement_id="R2", description="Giá VF 5", product_model="VF 5", variant="Plus TC1", qualifiers=["kèm pin gồm VAT"]),
@@ -139,7 +139,7 @@ def test_followup_preserves_scope_and_complete_dependency_chain():
 
 @pytest.mark.asyncio
 async def test_finalize_rollback_keeps_published_snapshot_diagnostics():
-    from src.agents.copilot.nodes.answer import finalize_response
+    from backend.app.agents.copilot.nodes.answer import finalize_response
     current = state()
     snapshot = VerifiedAnswerSnapshot(
         answer=current["draft_answer"], citations=[], resolved_date=current["resolved_date"],

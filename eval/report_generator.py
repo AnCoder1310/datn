@@ -450,7 +450,7 @@ def build_gate4_handoff(
     """Summarize only the available Gate 4 evidence; never infer missing runs or metrics."""
     from eval.judge_eval.adapter import PROVENANCE, make_artifact
     from eval.judge_eval.run import validate_dataset
-    from src.config import get_settings
+    from backend.app.config import get_settings
 
     reviewed = read_artifact(reviewed_path, explicit=True)
     live = read_artifact(live_path, explicit=True)

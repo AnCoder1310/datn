@@ -5,9 +5,9 @@ from unittest.mock import patch
 
 import pytest
 
-from src.agents.copilot.state import Citation, CopilotResponse
-from src.knowledge.index_readiness import load_snapshot
-from src.services.semantic_cache import (
+from backend.app.agents.copilot.state import Citation, CopilotResponse
+from backend.app.knowledge.index_readiness import load_snapshot
+from backend.app.services.semantic_cache import (
     ExactCacheService,
     normalize_query_text,
 )
@@ -121,7 +121,7 @@ async def test_disabled_cache_flag_bypasses():
     query = "VF 5 giá bao nhiêu?"
     cache.put(query, sample_response)
 
-    with patch("src.services.semantic_cache.get_settings") as mock_settings:
+    with patch("backend.app.services.semantic_cache.get_settings") as mock_settings:
         from types import SimpleNamespace
         mock_settings.return_value = SimpleNamespace(copilot_exact_cache_enabled=False)
         assert cache.should_bypass(query) is True

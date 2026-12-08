@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.agents.roleplay.contracts import PolicyExpectation
-from src.integrations.practice_policy import ScenarioPolicyResolver, application_window
-from src.knowledge.schemas import ChunkMetadata, KnowledgeChunk
+from backend.app.agents.roleplay.contracts import PolicyExpectation
+from backend.app.integrations.practice_policy import ScenarioPolicyResolver, application_window
+from backend.app.knowledge.schemas import ChunkMetadata, KnowledgeChunk
 
 
 def policy_scenario():
@@ -102,7 +102,7 @@ def test_window_end_inclusive_and_reported():
 
 
 def test_session_date_uses_vietnam_timezone():
-    from src.agents.roleplay.state import RoleplayState
+    from backend.app.agents.roleplay.state import RoleplayState
 
     state = RoleplayState.model_construct(created_at=datetime(2026, 10, 16, 18, tzinfo=UTC))
     assert state.target_date == date(2026, 10, 17)
@@ -150,7 +150,7 @@ def test_mixed_document_resolves_each_programme_window_and_quote():
 
 
 def test_mixed_chunk_without_anchor_is_not_expired_by_another_programme():
-    from src.integrations.practice_policy import valid_policy_chunk
+    from backend.app.integrations.practice_policy import valid_policy_chunk
 
     assert application_window(MIXED_PROGRAMMES) == (None, None)
     assert application_window(MIXED_PROGRAMMES, "missing programme") == (None, None)
@@ -164,7 +164,7 @@ def test_anchor_matching_is_case_insensitive_and_missing_anchor_falls_back():
 
 
 def real_promotion_chunks():
-    from src.knowledge.chunking import load_and_chunk_corpus
+    from backend.app.knowledge.chunking import load_and_chunk_corpus
 
     return [item for item in load_and_chunk_corpus() if item.document_id == "PROMOTION_SALES_VINFAST_20260921"]
 
@@ -173,7 +173,7 @@ def test_real_chunks_use_full_programme_windows():
     import json
     from pathlib import Path
 
-    from src.integrations.practice_policy import get_policy_window_index, valid_policy_chunk
+    from backend.app.integrations.practice_policy import get_policy_window_index, valid_policy_chunk
 
     chunks = real_promotion_chunks()
     document = next(
@@ -208,9 +208,9 @@ def test_real_chunks_use_full_programme_windows():
 
 
 def test_new_and_legacy_session_dates(caplog):
-    from src.agents.roleplay.scenario_loader import ScenarioRepository
-    from src.agents.roleplay.state import RoleplayState
-    from src.knowledge.validity import today_in_vietnam
+    from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+    from backend.app.agents.roleplay.state import RoleplayState
+    from backend.app.knowledge.validity import today_in_vietnam
 
     repository = ScenarioRepository()
     scenario = repository.get(repository.list_public()[0].scenario_id)

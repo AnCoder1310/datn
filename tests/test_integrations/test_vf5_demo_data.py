@@ -3,19 +3,21 @@
 import json
 from pathlib import Path
 
-from src.agents.copilot.tools import BM25SearchEngine
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.knowledge.chunking import chunk_document
-from src.knowledge.schemas import KnowledgeDocument
-from src.knowledge.validity import is_document_retrievable
+from backend.app.agents.copilot.tools import BM25SearchEngine
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.knowledge.chunking import chunk_document
+from backend.app.knowledge.schemas import KnowledgeDocument
+from backend.app.knowledge.validity import is_document_retrievable
 
 
 def test_vf5_demo_has_discoverable_customer_cost_inputs():
     scenario = ScenarioRepository().get("SCENARIO_01_VF5_TAXI")
     disclosure_keys = {rule.fact_key for rule in scenario.disclosure_rules}
 
-    assert scenario.scenario_version == "2.5"
-    assert {"daily_distance", "fuel_cost_month", "registration_location", "work_schedule"} <= disclosure_keys
+    assert scenario.scenario_version == "2.6"
+    assert {"daily_distance", "fuel_cost_month", "registration_location", "loan_term", "work_schedule"} <= disclosure_keys
+    assert "showroom VinFast Hà Tĩnh" in scenario.visible_context
+    assert "Hà Tĩnh" in scenario.hidden_facts["registration_location"]
     assert "300 triệu" in scenario.hidden_facts["budget"]
     budget_disclosure = next(rule for rule in scenario.disclosure_rules if rule.fact_key == "budget")
     assert "300 triệu" in budget_disclosure.revealed_statement

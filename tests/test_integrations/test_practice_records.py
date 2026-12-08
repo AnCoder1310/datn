@@ -3,9 +3,9 @@
 import pytest
 from pydantic import ValidationError
 
-from src.integrations.practice_records import SQLPracticeRecordsRepository
-from src.models.evaluation import CriterionStatus, CriterionType, ReviewStatus, SessionEvaluationResult
-from src.services.practice_records import (
+from backend.app.integrations.practice_records import SQLPracticeRecordsRepository
+from backend.app.models.evaluation import CriterionStatus, CriterionType, ReviewStatus, SessionEvaluationResult
+from backend.app.services.practice_records import (
     AssignmentConflictError,
     AttemptNotFoundError,
     CreateAssignmentInput,

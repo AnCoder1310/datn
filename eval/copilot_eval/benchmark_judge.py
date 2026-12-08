@@ -70,7 +70,7 @@ class Review(Strict):
 
 class Judge:
     def __init__(self, output, service=None, parent=None, *, model=MODEL, rubric=RUBRIC, client=None):
-        from src.config import get_settings
+        from backend.app.config import get_settings
 
         self.output, self.service, self.parent = writable(output), service, parent
         self.model, self.rubric = model, rubric
@@ -430,7 +430,7 @@ async def evaluate(config: RunConfig):
 
     from eval.copilot_eval.benchmark_run import capture_hashes, identity
     from eval.copilot_eval.cloud import OfflineTelemetry
-    from src.config import get_settings
+    from backend.app.config import get_settings
 
     output = writable(config.run_dir)
     manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))

@@ -5,14 +5,17 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from httpx import Request
+from openai import APIConnectionError
 
-from src.agents.copilot import nodes
-from src.agents.copilot.nodes import CopilotDependencyError
-from src.agents.copilot.nodes import retrieval as retrieval_nodes
-from src.agents.copilot.state import SearchRequest
-from src.api.copilot import CopilotQueryRequest, query_copilot, router
-from src.knowledge.schemas import ChunkMetadata
-from src.knowledge.validity import is_document_retrievable
+from backend.app.agents.copilot import nodes
+from backend.app.agents.copilot.nodes import CopilotDependencyError
+from backend.app.agents.copilot.nodes import retrieval as retrieval_nodes
+from backend.app.agents.copilot.state import SearchRequest
+from backend.app.api.copilot import CopilotQueryRequest, query_copilot, router
+from backend.app.knowledge.index_readiness import load_snapshot
+from backend.app.knowledge.schemas import ChunkMetadata
+from backend.app.knowledge.validity import is_document_retrievable
 from tests.test_agents.test_copilot_agentic import draft_state, scripted
 
 EVIDENCE = {
@@ -70,10 +73,60 @@ async def test_api_reports_dependency_failure_for_retry(monkeypatch):
     async def broken_graph(state, **kwargs):
         raise CopilotDependencyError("generation unavailable")
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", broken_graph)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", broken_graph)
     with pytest.raises(HTTPException) as exc:
         await query_copilot(CopilotQueryRequest(query="Giá VF 8"))
     assert exc.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_api_uses_current_corpus_excerpts_after_provider_503(monkeypatch):
+    class UnavailableProviderError(RuntimeError):
+        status_code = 503
+
+    async def broken_graph(state, **kwargs):
+        raise CopilotDependencyError("intake unavailable") from UnavailableProviderError()
+
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", broken_graph)
+    snapshot = load_snapshot()
+    request_id = "a" * 32
+    result = await query_copilot(CopilotQueryRequest(query="Giá VF3 bao nhiêu?"),
+                                 snapshot=snapshot, request_id=request_id)
+    assert result.request_id == request_id and result.status == "partial"
+    assert result.reason_code == "retrieval_degraded"
+    assert len(result.citations) == 1
+    citation = result.citations[0]
+    assert citation.document_type == "price_list"
+    assert citation.excerpt == snapshot.chunks[citation.chunk_id].content
+    assert "[C1]" in result.answer
+    assert is_document_retrievable(snapshot.chunks[citation.chunk_id].metadata)
+
+    historical = await query_copilot(CopilotQueryRequest(query="Giá VF3", target_date="2020-01-01"),
+                                     snapshot=snapshot, request_id=request_id)
+    assert historical.status == "abstained" and historical.citations == []
+
+
+@pytest.mark.asyncio
+async def test_vf9_lookup_distinguishes_verified_sources_from_missing_costs_during_outage(monkeypatch):
+    async def broken_graph(state, **kwargs):
+        state["runtime"].events.append({"llm": True, "error_type": "APIConnectionError", "failure_kind": "provider"})
+        request = Request("POST", "https://example.test/v1/chat/completions")
+        raise CopilotDependencyError("provider unavailable") from APIConnectionError(request=request)
+
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", broken_graph)
+    result = await query_copilot(CopilotQueryRequest(
+        query="Tuổi thọ pin VF9, chính sách bảo hành pin và chi phí thay pin hết bảo hành? "
+              "So với Hyundai Palisade, tổng chi phí sử dụng 5–7 năm ra sao? Việc sạc Hà Tĩnh đến Hà Nội có bất tiện?",
+        target_date="2026-12-06",
+    ), snapshot=load_snapshot())
+    assert result.status == "partial"
+    assert [citation.document_id for citation in result.citations] == [
+        "POLICY_VF9_BATTERY_WARRANTY_20260309",
+        "CHARGING_VGREEN_STATION_LOOKUP_20261206",
+    ]
+    assert any("báo giá" in gap for gap in result.missing_information)
+    assert any("tổng chi phí" in gap for gap in result.missing_information)
+    assert any("tuyến cụ thể" in gap for gap in result.missing_information)
 
 
 def test_current_lookup_excludes_expired_or_out_of_date_documents():

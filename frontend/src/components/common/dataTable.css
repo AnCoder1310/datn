@@ -41,3 +41,11 @@
 
 .admin-table-current-page { padding: 5px 8px; border-radius: 6px; background: var(--color-selection); color: var(--color-primary); font-weight: 600; }
 .admin-table tr[aria-selected='true'] { background: var(--color-selection); box-shadow: inset 3px 0 var(--color-primary); }
+.admin-table-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; font-size: .83rem; }
+.admin-table-selection span { font-weight: 600; }
+.admin-table-selection-result { margin-bottom: 10px; color: var(--color-text-secondary); font-size: .85rem; }
+.admin-table-selection-result[role='alert'] { color: var(--color-danger); }
+.admin-table-selection-result ul { padding-inline-start: 1.25rem; }
+.admin-table :is(th, td).admin-table-check { width: 42px; min-width: 42px; padding-inline: 8px; text-align: center; }
+.admin-table-check input { width: 17px; height: 17px; margin: 0; vertical-align: middle; accent-color: var(--color-primary); }
+.admin-table tbody tr[data-selected='true'] { background: var(--color-selection); }

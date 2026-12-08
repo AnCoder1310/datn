@@ -3,13 +3,29 @@
 import asyncio
 from uuid import uuid4
 
-from src.integrations.sales_copilot_repository import UNASSIGNED_ADVISOR
-from src.models.sales_copilot import LeadStage, LeadStatus
-from src.services.public_lead_routing import LeadAssignment
+from backend.app.integrations.sales_copilot_repository import UNASSIGNED_ADVISOR
+from backend.app.models.sales_copilot import LeadStage, LeadStatus
+from backend.app.services.public_lead_routing import LeadAssignment
 from tests.test_api.test_live import PASSWORD, live  # noqa: F401  (fixture)
 
 ROOT = "/api/v1/sales-copilot"
 NEW_PASSWORD = "Doi-mat-khau-2026!"
+
+
+def test_customer_catalog_reads_prices_and_specs_from_knowledge(live):  # noqa: F811
+    client, auth, *_ = live
+    path = f"{ROOT}/customer/me/vehicles"
+    assert client.get(path, headers=auth["a"]).status_code == 403
+    result = client.get(path, headers=auth["c"])
+    assert result.status_code == 200
+    rows = {item["model"]: item for item in result.json()}
+    assert set(rows) == {"VF 3", "VF 5", "VF 6", "VF 7", "VF 8", "VF 9", "VF Wild"}
+    assert rows["VF 9"]["seats"] == 7
+    assert rows["VF 9"]["list_price_vnd"] == 1_348_000_000
+    assert rows["VF 8"]["list_price_vnd"] == 899_000_000
+    assert rows["VF 8"]["range_km"] == 500
+    assert rows["VF 5"]["specs"]["battery"]
+    assert rows["VF 9"]["variants"][0]["price_vnd"] == rows["VF 9"]["list_price_vnd"]
 
 
 def login(client, username, password):
@@ -20,10 +36,34 @@ def login(client, username, password):
 
 def new_customer(client, key):
     auth = client.app.state.auth_service
-    from src.models.auth import UserRole
+    from backend.app.models.auth import UserRole
     asyncio.run(auth.seed_user(user_id=key, username=f"user-{key}", display_name=f"Khách {key}",
                                role=UserRole.CUSTOMER, password=PASSWORD))
     return login(client, f"user-{key}", PASSWORD)
+
+
+def test_customer_withdrawal_clears_waiting_intake_only_for_request_owner(live):  # noqa: F811
+    client, auth, repo, *_ = live
+    room = client.post(f"{ROOT}/manager/showrooms", headers=auth["m"], json={
+        "name": "Showroom chờ", "address": "Địa chỉ QA",
+    }).json()["id"]
+    shopper = new_customer(client, "khach-rut")
+    portal = f"{ROOT}/customer/me"
+    sent = client.post(f"{portal}/bookings", headers=shopper, json={
+        "kind": "test_drive", "model": "VF 5", "name": "Khách QA", "phone": "0912345678",
+        "showroom_id": room, "request_id": str(uuid4()),
+    })
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["assignment_status"] == "waiting"
+    before = client.get(f"{portal}/portal", headers=shopper).json()
+    assert before["assignment_pending"]
+    path = f"{portal}/requests/{before['requests'][0]['id']}"
+    assert client.delete(path, headers=auth["c"]).status_code == 404
+    assert client.delete(path, headers=shopper).status_code == 204
+    after = client.get(f"{portal}/portal", headers=shopper).json()
+    assert not after["assignment_pending"]
+    assert after["requests"][0]["status"] == "withdrawn"
+    assert repo.customer_for_auth_user("khach-rut") is not None
 
 
 def test_showroom_advisor_customer_flow(live):  # noqa: F811
@@ -57,6 +97,7 @@ def test_showroom_advisor_customer_flow(live):  # noqa: F811
     shopper = new_customer(client, "khach1")
     roster = client.get(f"{ROOT}/customer/me/showrooms/{room}/advisors", headers=shopper).json()
     assert [(a["id"], a["selectable"]) for a in roster["advisors"]] == [(advisor_id, False)]
+    assert roster["advisors"][0]["reason"] == "Chưa hoàn tất thiết lập tài khoản"
     listed = client.get(f"{ROOT}/customer/me/showrooms", headers=shopper).json()
     assert [(r["id"], r["accepting"]) for r in listed] == [(room, False)]
 
@@ -68,6 +109,8 @@ def test_showroom_advisor_customer_flow(live):  # noqa: F811
     assert [(r["id"], r["accepting"]) for r in listed] == [(room, True)]
     roster = client.get(f"{ROOT}/customer/me/showrooms/{room}/advisors", headers=shopper).json()
     assert roster["advisors"][0]["selectable"] is True
+    assert roster["advisors"][0]["online"] is False
+    assert roster["advisors"][0]["reason"] is None
 
     # 4. Customer request choosing that advisor -> correct customer/advisor/showroom relation
     res = client.post(f"{ROOT}/customer/me/bookings", headers=shopper, json={
@@ -119,7 +162,7 @@ def test_legacy_customers_without_showroom_are_repaired_on_membership_change(liv
     assert repo.get_customer(legacy)["showroom_id"] is None
 
 
-def test_advisor_registration_rolls_back_memberships_when_account_conflicts(live):
+def test_advisor_registration_rolls_back_memberships_when_account_conflicts(live):  # noqa: F811
     client, auth, _, *_ = live
     path = f"{ROOT}/manager/showrooms"
     room = client.post(path, headers=auth["m"], json={"name": "Vinh", "address": "Vinh"}).json()["id"]
@@ -130,7 +173,7 @@ def test_advisor_registration_rolls_back_memberships_when_account_conflicts(live
     assert client.get(f"{path}/{room}", headers=auth["m"]).json()["staff"] == []
 
 
-def test_manager_directory_includes_waiting_closed_and_crm_created_customers(live):
+def test_manager_directory_includes_waiting_closed_and_crm_created_customers(live):  # noqa: F811
     client, auth, repo, *_ = live
     rooms, directory = f"{ROOT}/manager/showrooms", f"{ROOT}/manager/customers"
     room = client.post(rooms, headers=auth["m"], json={

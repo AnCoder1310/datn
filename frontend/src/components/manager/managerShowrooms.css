@@ -19,3 +19,42 @@
 .showroom-inline-form label { align-self: center; }
 .showroom-inline-form input[type="number"] { width: 8rem; }
 .showroom-notice { margin: 0; color: var(--color-success); }
+
+.assignment-history-dialog .sw-dialog-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+.assignment-history-dialog .sw-dialog-heading { gap: .75rem; }
+.assignment-history-dialog .sw-dialog-heading button { flex-shrink: 0; }
+.assignment-history-list {
+  display: grid;
+  gap: .75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assignment-history-list > li {
+  min-width: 0;
+  padding: .85rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: .65rem;
+  background: var(--color-surface-alt);
+  overflow-wrap: anywhere;
+}
+.assignment-history-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .35rem .75rem;
+}
+.assignment-history-meta time {
+  color: var(--color-text-secondary);
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+.assignment-history-list p {
+  margin: .55rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.assignment-history-list .assignment-history-owner { color: var(--color-text-primary); font-weight: 600; }
+.assignment-history-empty { margin: 0; color: var(--color-text-secondary); font-size: .875rem; }

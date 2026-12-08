@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from . import run
 
 if TYPE_CHECKING:
-    from src.integrations.practice_knowledge import KnowledgeRetriever
+    from backend.app.integrations.practice_knowledge import KnowledgeRetriever
 
 DATASET = run.ROOT / "eval/datasets/roleplay_evidence_recall.json"
 CORPUS = run.ROOT / "data/knowledge/corpus.json"
@@ -26,7 +26,7 @@ CORPUS = run.ROOT / "data/knowledge/corpus.json"
 
 def claim_categories() -> tuple[str, ...]:
     """Read the Literal without importing the package's model/provider dependencies."""
-    tree = ast.parse((run.ROOT / "src/agents/roleplay/contracts.py").read_text(encoding="utf-8"))
+    tree = ast.parse((run.ROOT / "backend/app/agents/roleplay/contracts.py").read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == "ClaimCategory" for target in node.targets
@@ -100,12 +100,12 @@ def execute(
     **provider_options: Any,
 ) -> dict[str, Any]:
     """Exercise the production evidence provider once per probe/category cell."""
-    from src.agents.roleplay.scenario_loader import ScenarioRepository
-    from src.agents.roleplay.state import AdvisorFactualClaim, RoleplayState
-    from src.integrations.practice_knowledge import RetrievalKnowledgeEvidenceProvider
+    from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+    from backend.app.agents.roleplay.state import AdvisorFactualClaim, RoleplayState
+    from backend.app.integrations.practice_knowledge import RetrievalKnowledgeEvidenceProvider
 
     if retriever is None:
-        from src.knowledge.retrieval_service import RetrievalService
+        from backend.app.knowledge.retrieval_service import RetrievalService
 
         retriever = RetrievalService()
     provider = RetrievalKnowledgeEvidenceProvider(retriever, **provider_options)

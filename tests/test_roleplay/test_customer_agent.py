@@ -2,10 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from src.agents.roleplay.customer_agent import CustomerAgent, CustomerResponseError
-from src.agents.roleplay.prompts import CUSTOMER_PROMPT_VERSION, CUSTOMER_SYSTEM_PROMPT
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import RoleplayMessage, RoleplayState
+from backend.app.agents.roleplay.customer_agent import CustomerAgent, CustomerResponseError
+from backend.app.agents.roleplay.prompts import CUSTOMER_PROMPT_VERSION, CUSTOMER_SYSTEM_PROMPT
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import RoleplayMessage, RoleplayState
+from backend.app.agents.roleplay.voice_emotion import VoiceEmotion
 
 SCENARIOS = Path("data/scenarios/scenarios.json")
 
@@ -155,6 +156,60 @@ async def test_exhausted_objection_closing_has_natural_reason_and_matches_person
         f"Mình tạm dừng ở đây; em gửi thông tin phù hợp với trường hợp của {address.lower()} sau nhé."
     )
     assert model.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_reply", [
+    "Em là tư vấn viên VinFast, em xin phép giới thiệu xe.",
+    "Anh muốn hỏi về chi phí sạc xe.",
+])
+async def test_voice_customer_retries_role_reversal_or_repeated_line(scenario, state, invalid_reply):
+    state.messages = [
+        RoleplayMessage(role="customer", content="Anh muốn hỏi về chi phí sạc xe."),
+        RoleplayMessage(role="advisor", content="Em có thể kiểm tra trạm sạc gần nhà cho anh."),
+    ]
+    state.active_objections = [scenario.objections[0].objection_id]
+    state.concern_prompt_counts[state.active_objections[0]] = 2
+
+    class VoiceModel(CapturingCustomerModel):
+        async def generate(self, *, system_prompt, context):
+            self.calls.append({"system_prompt": system_prompt, "context": context})
+            return {"reply": invalid_reply if len(self.calls) == 1 else "Em kiểm tra giúp anh trạm nào gần nhé."}
+
+    model = VoiceModel(None)
+    turn = await CustomerAgent(model).generate_turn(scenario, state, mode="response", emotion=VoiceEmotion())
+
+    assert turn.message.content == "Em kiểm tra giúp anh trạm nào gần nhé."
+    assert model.calls[0]["context"]["latest_advisor_message"] == state.messages[-1].content
+    assert model.calls[0]["context"]["customer_address"] == "anh"
+    assert model.calls[0]["context"]["active_objections"] == []
+    assert "# Correction" in model.calls[1]["system_prompt"]
+
+
+@pytest.mark.asyncio
+async def test_voice_customer_answers_connection_check_without_repeating_concern(scenario, state):
+    state.messages = [RoleplayMessage(role="advisor", content="A lô!")]
+    model = CapturingCustomerModel(None)
+    turn = await CustomerAgent(model).generate_turn(scenario, state, mode="response", emotion=VoiceEmotion())
+
+    assert turn.message.content == "Anh nghe rõ em."
+    assert model.calls == []
+
+
+@pytest.mark.asyncio
+async def test_voice_customer_keeps_buyer_pronoun_and_preserves_address_to_advisor(scenario, state):
+    state.messages = [RoleplayMessage(role="advisor", content="Anh đang xem xe nào ạ?")]
+    model = CapturingCustomerModel({"reply": "Em đang cân nhắc VF 5 Plus. Em tính giúp anh tiền sạc nhé."})
+    turn = await CustomerAgent(model).generate_turn(scenario, state, mode="response", emotion=VoiceEmotion())
+    assert turn.message.content == "Anh đang cân nhắc VF 5 Plus. Em tính giúp anh tiền sạc nhé."
+
+
+@pytest.mark.asyncio
+async def test_voice_customer_acknowledges_offer_to_calculate_without_asking_it_again(scenario, state):
+    state.messages = [RoleplayMessage(role="advisor", content="Em có thể tính riêng tiền sạc cho anh.")]
+    model = CapturingCustomerModel({"reply": "Em có thể tính chi phí sạc cho VF 5 Plus không ạ?"})
+    turn = await CustomerAgent(model).generate_turn(scenario, state, mode="response", emotion=VoiceEmotion())
+    assert turn.message.content == "Em tính chi phí sạc cho VF 5 Plus giúp anh nhé."
 
 
 @pytest.mark.asyncio

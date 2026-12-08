@@ -51,7 +51,12 @@ export function useCustomerWorkspace(currentUser, active = true) {
       setSelectedId((previous) => previous && data.some((item) => item.conversation_id === previous) ? previous : data[0]?.conversation_id || null);
       setListStatus('ready');
     }).catch((error) => {
-      setListStatus('error');
+      const needsQualification = error.code === 'advisor_qualification_required';
+      if (needsQualification) {
+        setItems([]);
+        setSelectedId(null);
+      }
+      setListStatus(needsQualification ? 'qualification_required' : 'error');
       setListError(error.message);
     }).finally(() => requests.current.delete('list'));
     requests.current.set('list', request);
@@ -140,7 +145,7 @@ export function useCustomerWorkspace(currentUser, active = true) {
     if (!replySuggestionsAvailable) return;
     if (!requests.current.has('preferences')) requests.current.set('preferences', salesCopilotApi.getPreferences());
     let cancelled = false;
-    requests.current.get('preferences').then((data) => { if (!cancelled) setPreferences({ ...data, draft_enabled: true }); }).catch(() => { if (!cancelled) setPreferences({ advisor_id: currentUser?.user_id, draft_enabled: true }); });
+    requests.current.get('preferences').then((data) => { if (!cancelled) setPreferences(data); }).catch(() => { if (!cancelled) setPreferences(null); });
     return () => { cancelled = true; };
   }, [currentUser?.user_id]);
   const loadSavedDraft = useCallback((id, force = false) => {

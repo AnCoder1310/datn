@@ -21,9 +21,9 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
-from src.config import get_settings
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.models.sales_copilot import SenderRole
+from backend.app.config import get_settings
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.models.sales_copilot import SenderRole
 
 
 def purge_customer_data(repo: SQLSalesCopilotRepository, customer_ids: list[str]) -> None:

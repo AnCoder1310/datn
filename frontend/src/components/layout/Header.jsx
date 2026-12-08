@@ -1,5 +1,5 @@
 import { NotificationBell } from './NotificationDrawer';
-import { BotMessageSquare, GraduationCap, LibraryBig, UserCheck, Car, House } from 'lucide-react';
+import { BotMessageSquare, GraduationCap, LibraryBig, UserCheck, House } from 'lucide-react';
 import { AccountMenu } from './AccountMenu';
 
 export function Header({

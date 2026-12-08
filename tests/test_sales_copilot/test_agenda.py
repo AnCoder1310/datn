@@ -7,12 +7,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, insert, select, update
 from sqlalchemy.pool import StaticPool
 
-from src.api.sales_copilot import get_current_user, router
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.models.auth import AuthenticatedUser
-from src.models.sales_copilot import CustomerProfileSnapshot, FollowupTask, LeadStatus
-from src.services.sales_agenda_service import SalesAgendaService
-from src.services.sales_conversation_service import SalesConversationService
+from backend.app.api.sales_copilot import get_current_user, router
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.models.auth import AuthenticatedUser
+from backend.app.models.sales_copilot import CustomerProfileSnapshot, FollowupTask, LeadStatus
+from backend.app.services.sales_agenda_service import SalesAgendaService
+from backend.app.services.sales_conversation_service import SalesConversationService
 
 OWNER = "agenda-sales"
 NOW = datetime(2026, 10, 16, 2, tzinfo=UTC)  # Friday, 09:00 Vietnam.
@@ -246,7 +246,7 @@ def test_concurrent_appointments_for_one_advisor_cannot_overlap(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
-    from src.integrations.sales_copilot_repository import AppointmentConflictError
+    from backend.app.integrations.sales_copilot_repository import AppointmentConflictError
 
     repo = SQLSalesCopilotRepository(f"sqlite:///{tmp_path / 'schedule.db'}")
     service = SalesAgendaService(repo)

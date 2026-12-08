@@ -8,19 +8,19 @@ import pytest
 from fastapi import FastAPI
 from pydantic import ValidationError
 
-from src.agents.roleplay.contracts import ScenarioContract
-from src.agents.roleplay.customer_agent import CustomerAgent
-from src.agents.roleplay.graph import RoleplayGraph, RoleplaySessionConflictError
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import EvaluationStatus, RoleplayState, TerminationStatus
-from src.agents.roleplay.state_reducer import apply_turn_analysis
-from src.agents.roleplay.turn_analyzer import TurnAnalysis, TurnAnalyzer
-from src.api.practice import create_practice_router
-from src.api.practice_errors import PracticeAPIError, practice_exception_handler, session_conflict
-from src.api.recorded_practice import create_recorded_practice_routers
-from src.models.auth import AuthenticatedUser
-from src.models.evaluation import SessionEvaluationResult
-from src.services.practice_records import AssignmentConflictError, ReviewConflictError
+from backend.app.agents.roleplay.contracts import ScenarioContract
+from backend.app.agents.roleplay.customer_agent import CustomerAgent
+from backend.app.agents.roleplay.graph import RoleplayGraph, RoleplaySessionConflictError
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import EvaluationStatus, RoleplayState, TerminationStatus
+from backend.app.agents.roleplay.state_reducer import apply_turn_analysis
+from backend.app.agents.roleplay.turn_analyzer import TurnAnalysis, TurnAnalyzer
+from backend.app.api.practice import create_practice_router
+from backend.app.api.practice_errors import PracticeAPIError, practice_exception_handler, session_conflict
+from backend.app.api.recorded_practice import create_recorded_practice_routers
+from backend.app.models.auth import AuthenticatedUser
+from backend.app.models.evaluation import SessionEvaluationResult
+from backend.app.services.practice_records import AssignmentConflictError, ReviewConflictError
 
 SCENARIO = "SCENARIO_04_VF6_ECO_PLUS_UPSELL"
 OBJECTION = "OBJ_VF6_PROMO_ELIGIBILITY"
@@ -113,7 +113,7 @@ async def test_each_graph_conflict_site_has_explicit_code(case, expected):
     if case == "finished":
         state.termination_status = TerminationStatus.ADVISOR_ENDED
     if case.startswith("pending"):
-        from src.agents.roleplay.state import RoleplayMessage
+        from backend.app.agents.roleplay.state import RoleplayMessage
 
         state.messages.append(RoleplayMessage(role="advisor", content="Xin chào"))
     if case in {"mismatched_evaluation", "already_evaluated"}:
@@ -225,7 +225,7 @@ async def test_customer_acceptance_cannot_bypass_required_vehicle_discovery():
     state = await graph.get_session_state("session")
     state.active_objections = [OBJECTION]
     # A prior customer reply ensures the next reply is not an opening.
-    from src.agents.roleplay.state import RoleplayMessage
+    from backend.app.agents.roleplay.state import RoleplayMessage
 
     state.messages.append(RoleplayMessage(role="customer", content="Chị có được ưu đãi không?"))
     await checkpoint.save("session", state.model_dump(mode="json"))
@@ -244,7 +244,7 @@ async def test_customer_acceptance_cannot_bypass_required_vehicle_discovery():
 def test_customer_turn_mode_contains_only_response():
     from typing import get_args
 
-    from src.agents.roleplay.customer_agent import CustomerTurnMode
+    from backend.app.agents.roleplay.customer_agent import CustomerTurnMode
 
     assert get_args(CustomerTurnMode) == ("response",)
 

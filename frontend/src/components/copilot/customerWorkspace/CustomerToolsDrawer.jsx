@@ -26,13 +26,15 @@ export function MessageTaskSuggestionsPanel({ customer, suggestionState, onDismi
     </section>;
   }
 
-  if (suggestionState.error) {
+  if (suggestionState.error || !suggestionState.tasks.length) {
     return <section className="sw-ai-task-suggestions">
       <div className="sw-ai-task-head">
         <strong><Sparkles size={13} /> Gợi ý công việc từ tin nhắn</strong>
         <button type="button" className="sw-text-button" onClick={onDismiss}>Đóng</button>
       </div>
-      <p className="sw-error-banner" role="alert">{suggestionState.error}</p>
+      {suggestionState.error
+        ? <p className="sw-error-banner" role="alert">{suggestionState.error}</p>
+        : <p className="sw-info-note" role="status">Tin nhắn này chưa có đầu việc hoặc lịch hẹn cụ thể.</p>}
     </section>;
   }
 
@@ -54,7 +56,7 @@ function SuggestedTaskEditor({ customer, suggestionState, onDismiss, onSaveBatch
       end: localInput(task.ends_at) || (kind === 'appointment' ? '' : fallback.end),
       scheduleNotice: task.schedule_notice,
       alternatives: task.alternatives || [],
-      location: task.location || (kind === 'appointment' ? 'Showroom VinFast' : ''),
+      location: task.location || '',
       description: task.description || '',
       source_message_ids: task.source_message_ids || (suggestionState.message?.id ? [suggestionState.message.id] : []),
     };

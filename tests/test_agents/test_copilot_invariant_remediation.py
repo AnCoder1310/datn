@@ -5,9 +5,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from pydantic import ValidationError
 
-from src.agents.copilot.nodes import answer as answer_nodes
-from src.agents.copilot.nodes import verification as verif_nodes
-from src.agents.copilot.state import (
+from backend.app.agents.copilot.nodes import answer as answer_nodes
+from backend.app.agents.copilot.nodes import verification as verif_nodes
+from backend.app.agents.copilot.state import (
     Citation,
     CopilotResponse,
     CopilotState,
@@ -22,7 +22,7 @@ from tests.test_agents.test_copilot_agentic import checked, draft_state, scripte
 @pytest.mark.parametrize("supported", [True, False])
 @pytest.mark.parametrize("recovery", ["none", "search", "regenerate"])
 async def test_typed_checker_controls_missing_fact_recovery(monkeypatch, supported, recovery):
-    from src.agents.copilot.state import Requirement
+    from backend.app.agents.copilot.state import Requirement
 
     state = draft_state()
     state["requirements"].append(Requirement(requirement_id="R2", description="Dung lượng pin VF 5"))
@@ -43,7 +43,7 @@ async def test_typed_checker_controls_missing_fact_recovery(monkeypatch, support
 
 @pytest.mark.asyncio
 async def test_external_gap_publishes_partial_without_search(monkeypatch):
-    from src.agents.copilot.state import Requirement
+    from backend.app.agents.copilot.state import Requirement
 
     state = draft_state()
     state["requirements"].append(Requirement(requirement_id="R2", description="Tồn kho đại lý", kind="external"))
@@ -56,7 +56,7 @@ async def test_external_gap_publishes_partial_without_search(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_partial_snapshot_derives_missing_text_and_survives_exhausted_recovery(monkeypatch):
-    from src.agents.copilot.state import Requirement
+    from backend.app.agents.copilot.state import Requirement
 
     state = draft_state()
     state["generation_count"] = 2
@@ -72,8 +72,8 @@ async def test_partial_snapshot_derives_missing_text_and_survives_exhausted_reco
 @pytest.mark.asyncio
 @pytest.mark.parametrize("generation_count", [1, 2])
 async def test_supported_limitation_without_facts_searches_or_abstains(monkeypatch, generation_count):
-    from src.agents.copilot.state import GeneratedAnswer
-    from src.agents.copilot.validation.structured import render_answer
+    from backend.app.agents.copilot.state import GeneratedAnswer
+    from backend.app.agents.copilot.validation.structured import render_answer
 
     state = draft_state()
     state["generation_count"] = generation_count
@@ -100,8 +100,8 @@ async def test_supported_limitation_without_facts_searches_or_abstains(monkeypat
 
 @pytest.mark.asyncio
 async def test_limitation_only_recovery_keeps_previous_verified_answer(monkeypatch):
-    from src.agents.copilot.state import GeneratedAnswer
-    from src.agents.copilot.validation.structured import render_answer
+    from backend.app.agents.copilot.state import GeneratedAnswer
+    from backend.app.agents.copilot.validation.structured import render_answer
 
     state = draft_state()
     scripted(monkeypatch, [checked()])
@@ -128,8 +128,8 @@ async def test_limitation_only_recovery_keeps_previous_verified_answer(monkeypat
 
 @pytest.mark.asyncio
 async def test_coaching_cannot_hide_hallucinated_product_facts(monkeypatch):
-    from src.agents.copilot.state import GeneratedAnswer, Requirement
-    from src.agents.copilot.validation.structured import render_answer
+    from backend.app.agents.copilot.state import GeneratedAnswer, Requirement
+    from backend.app.agents.copilot.validation.structured import render_answer
 
     state = draft_state()
     state.update(answer_kind="coaching", selected_evidence=[], answer_context="")
@@ -152,8 +152,8 @@ async def test_coaching_cannot_hide_hallucinated_product_facts(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_budget_exhaustion_cannot_publish_plain_text_approval(monkeypatch):
-    from src.agents.copilot.nodes import answer
-    from src.agents.copilot.runtime import BudgetExhaustedError
+    from backend.app.agents.copilot.nodes import answer
+    from backend.app.agents.copilot.runtime import BudgetExhaustedError
 
     state = draft_state()
     state["self_check"] = SelfCheckVerdict(grounded=True)
@@ -233,7 +233,7 @@ async def test_finalize_preserves_multiple_citations_from_same_document():
         "requirements": [],
         "answered_requirement_ids": [],
     }
-    from src.agents.copilot.tools import build_evidence_context
+    from backend.app.agents.copilot.tools import build_evidence_context
 
     _, citations = build_evidence_context([hit1, hit2])
     state["verified_snapshot"] = VerifiedAnswerSnapshot(
@@ -338,8 +338,8 @@ async def test_exact_cache_end_to_end_fresh_request_id():
     """Verify Đợt 2: cached response produces fresh request_id, matching content, and misses on date/corpus/domain change."""
     from datetime import date
 
-    from src.knowledge.index_readiness import load_snapshot
-    from src.services.semantic_cache import ExactCacheService
+    from backend.app.knowledge.index_readiness import load_snapshot
+    from backend.app.services.semantic_cache import ExactCacheService
 
     snapshot = load_snapshot()
     active_chunk = next(c for c in snapshot.chunks.values() if getattr(c.metadata, "status", "") == "active")
@@ -390,7 +390,7 @@ def test_verified_answer_snapshot_rejects_empty_missing_info_for_partial():
 @pytest.mark.asyncio
 async def test_select_evidence_returns_parent_context_cache():
     """Verify bugfix: select_evidence returns parent_context_cache in graph state."""
-    from src.agents.copilot.nodes import evidence as evidence_nodes
+    from backend.app.agents.copilot.nodes import evidence as evidence_nodes
 
     hit: RetrievalHit = {
         "chunk_id": "chk1",
@@ -426,8 +426,8 @@ async def test_select_evidence_returns_parent_context_cache():
 @pytest.mark.asyncio
 async def test_coaching_route_and_copilot_response_without_citations():
     """Verify Đợt 2: coaching queries route directly to generate_answer and publish without citations."""
-    from src.agents.copilot.nodes import guard as guard_nodes
-    from src.agents.copilot.state import GuardDecision, IntakeDecision, Requirement
+    from backend.app.agents.copilot.nodes import guard as guard_nodes
+    from backend.app.agents.copilot.state import GuardDecision, IntakeDecision, Requirement
 
     advice_req = Requirement(requirement_id="R1", description="Soạn tin nhắn chào khách lái thử VF 6", kind="advice")
     coaching_decision = IntakeDecision(
@@ -444,7 +444,7 @@ async def test_coaching_route_and_copilot_response_without_citations():
         "requirements": [advice_req],
     }
 
-    with patch("src.agents.copilot.nodes.guard._invoke_json", new_callable=AsyncMock) as mock_invoke:
+    with patch("backend.app.agents.copilot.nodes.guard._invoke_json", new_callable=AsyncMock) as mock_invoke:
         mock_invoke.return_value = (coaching_decision, None)
         result = await guard_nodes.analyze_and_route(state)
         # Must route directly to generate_answer
@@ -465,8 +465,8 @@ async def test_coaching_route_and_copilot_response_without_citations():
 @pytest.mark.asyncio
 async def test_memory_summary_passed_to_generator_and_checker():
     """Verify Đợt 2: memory_summary is passed to generate_answer and check_grounding."""
-    from src.agents.copilot.nodes import answer as answer_nodes
-    from src.agents.copilot.state import GeneratedAnswer, Requirement
+    from backend.app.agents.copilot.nodes import answer as answer_nodes
+    from backend.app.agents.copilot.state import GeneratedAnswer, Requirement
 
     req = Requirement(requirement_id="R1", description="Tư vấn gói xe", kind="advice")
     state: CopilotState = {
@@ -479,7 +479,7 @@ async def test_memory_summary_passed_to_generator_and_checker():
         "generation_count": 0,
     }
 
-    with patch("src.agents.copilot.nodes.answer._invoke_json", new_callable=AsyncMock) as mock_gen:
+    with patch("backend.app.agents.copilot.nodes.answer._invoke_json", new_callable=AsyncMock) as mock_gen:
         mock_gen.return_value = (
             GeneratedAnswer(
                 claims=[
@@ -498,8 +498,8 @@ async def test_memory_summary_passed_to_generator_and_checker():
         assert "memory_summary" in payload
         assert "ngân sách 500 triệu" in payload["memory_summary"]
 
-    from src.agents.copilot.state import StructuredGroundingReview
-    from src.agents.copilot.validation.structured import render_answer
+    from backend.app.agents.copilot.state import StructuredGroundingReview
+    from backend.app.agents.copilot.validation.structured import render_answer
     from tests.test_agents.test_copilot_agentic import checked
 
     generated = GeneratedAnswer(
@@ -512,7 +512,7 @@ async def test_memory_summary_passed_to_generator_and_checker():
             }
         ]
     )
-    with patch("src.agents.copilot.nodes.verification._invoke_json", new_callable=AsyncMock) as mock_check:
+    with patch("backend.app.agents.copilot.nodes.verification._invoke_json", new_callable=AsyncMock) as mock_check:
         mock_check.return_value = (StructuredGroundingReview(**checked(scope=None)), None)
         await verif_nodes.check_grounding(
             {**state, "generated_answer": generated, "draft_answer": render_answer(generated)}
@@ -524,8 +524,8 @@ async def test_memory_summary_passed_to_generator_and_checker():
 @pytest.mark.asyncio
 async def test_comparison_evidence_selection_interleaves_models():
     """Verify Đợt 3: comparison tasks interleave candidates across models so neither model is starved."""
-    from src.agents.copilot.nodes import evidence as evidence_nodes
-    from src.agents.copilot.state import Requirement
+    from backend.app.agents.copilot.nodes import evidence as evidence_nodes
+    from backend.app.agents.copilot.state import Requirement
 
     req1 = Requirement(requirement_id="R1", description="Quãng đường VF 5", kind="fact")
     req2 = Requirement(requirement_id="R2", description="Quãng đường VF 6", kind="fact")

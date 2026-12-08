@@ -14,17 +14,17 @@ from sqlalchemy import create_engine, select, update
 from sqlalchemy.exc import OperationalError
 from starlette.requests import Request
 
-from src.agents.copilot.runtime import CopilotAdmission, RuntimeBudget
-from src.agents.copilot.state import Citation, CopilotResponse
-from src.api.copilot import router as standalone_router
-from src.api.sales_copilot import router
-from src.config import get_settings
-from src.integrations.copilot_sessions import SQLCopilotSessionsRepository
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.models.copilot import CopilotQueryRequest
-from src.models.sales_copilot import CustomerProfileSnapshot
-from src.services import copilot_query
-from src.services.customer_lookup_context import build_customer_context
+from backend.app.agents.copilot.runtime import CopilotAdmission, RuntimeBudget
+from backend.app.agents.copilot.state import Citation, CopilotResponse
+from backend.app.api.copilot import router as standalone_router
+from backend.app.api.sales_copilot import router
+from backend.app.config import get_settings
+from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.models.copilot import CopilotQueryRequest
+from backend.app.models.sales_copilot import CustomerProfileSnapshot
+from backend.app.services import copilot_query
+from backend.app.services.customer_lookup_context import build_customer_context
 
 
 def final_response():
@@ -90,7 +90,7 @@ def endpoint(lookup, number=0):
 
 @pytest.mark.asyncio
 async def test_listed_customer_can_receive_message_and_use_same_advisor_lookup(lookup):
-    from src.services.sales_conversation_service import SalesConversationService
+    from backend.app.services.sales_conversation_service import SalesConversationService
 
     lookup.app.state.sales_conversation_service = SalesConversationService(lookup.sales)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=lookup.app), base_url="http://test") as client:

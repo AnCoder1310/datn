@@ -1,10 +1,10 @@
 from datetime import date
 from pathlib import Path
 
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.integrations.practice_policy import OfflinePolicyRetriever
+from backend.app.knowledge.validity import today_in_vietnam
 from scripts.check_scenario_knowledge import check_coverage
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.integrations.practice_policy import OfflinePolicyRetriever
-from src.knowledge.validity import today_in_vietnam
 
 
 def offline_retriever():

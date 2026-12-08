@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { CalendarDays, CarFront, Heart, House, LogOut, MapPin, MessageCircle, Send, UserRound } from 'lucide-react';
+import { MapPin, MessageCircle, Send, UserRound } from 'lucide-react';
 import { liveApi } from '../../api/liveApi';
 import { salesCopilotApi } from '../../api/salesCopilotApi';
 import { useLiveEvent } from '../../realtime/useLiveEvent';
@@ -7,19 +7,17 @@ import { messageReceipt, useChatSignals } from '../../realtime/useChatSignals';
 import { useLoad } from '../../hooks/useLoad';
 import { Modal } from '../common/Modal';
 import { CustomerBooking } from './CustomerBooking';
+import { CustomerHome, CustomerPortalHeader } from './CustomerHome';
+import { CustomerVehicleCatalog, CustomerVehicleDetails } from './CustomerVehicleCatalog';
 import { clock, formatAppointment } from './customerPortalDates';
-import { PortalAppointments, PortalAvatar, PortalOverview, PortalProfile, PortalVehicles } from './CustomerPortalViews';
+import { PortalAppointments, PortalProfile } from './CustomerPortalViews';
 import './customerPortalChat.css';
-
-const pages = [
-  ['overview', 'Tổng quan', House], ['vehicles', 'Khám phá xe', CarFront], ['favorites', 'Xe quan tâm', Heart],
-  ['chat', 'Hội thoại', MessageCircle], ['appointments', 'Lịch hẹn', CalendarDays], ['booking', 'Lái thử', CarFront],
-  ['profile', 'Hồ sơ cá nhân', UserRound],
-];
 
 export function CustomerPortalChat({ currentUser, onLogout, onUpdateProfile, onChangePassword, notificationButton, target }) {
   const owner = currentUser.user_id;
   const summary = useLoad(() => salesCopilotApi.getCustomerPortal(), owner);
+  const catalog = useLoad(() => salesCopilotApi.getCustomerVehicles(), owner);
+  const [detail, setDetail] = useState(null);
   const threads = useLoad(() => liveApi.chatHome(), owner);
   const [nav, setNav] = useState({ tab: 'overview', id: null, target });
   const [booking, setBooking] = useState({ kind: 'test_drive' });
@@ -27,6 +25,8 @@ export function CustomerPortalChat({ currentUser, onLogout, onUpdateProfile, onC
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState(null);
   const [threadQuery, setThreadQuery] = useState('');
+  const [drafts, setDrafts] = useState({});
+  const pendingMessages = useRef(new Map());
   const favoriteBusy = useRef(false);
   const sameTarget = nav.target === target;
   const tab = sameTarget ? nav.tab : target?.appointments ? 'appointments' : 'chat';
@@ -41,14 +41,26 @@ export function CustomerPortalChat({ currentUser, onLogout, onUpdateProfile, onC
     if (['live.ready', 'lead.created', 'lead.transferred', 'chat.message', 'agenda.changed', 'crm.changed'].includes(event_type)) summary.reload();
   });
 
+  useEffect(() => {
+    if (tab === 'overview' && nav.section) {
+      document.getElementById(nav.section)?.scrollIntoView({ block: 'start' });
+    }
+  }, [tab, nav]);
+
+  function showHomeSection(section, model) {
+    setNotice(null);
+    setNav((previous) => ({ tab: 'overview', id, target, section, model,
+      driveKey: model ? (previous.driveKey || 0) + 1 : previous.driveKey }));
+  }
+
   function navigate(value, conversationId = id) {
     setNotice(null);
     setNav({ tab: value, id: conversationId, target });
-    if (value !== tab) window.scrollTo(0, 0);
+    if (value !== tab) window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
-  function openBooking(kind, model, appointment) {
-    setBooking((previous) => ({ kind, model, appointment, key: (previous.key || 0) + 1 }));
+  function openBooking(kind, model, appointment, showroomId) {
+    setBooking((previous) => ({ kind, model, appointment, showroomId, key: (previous.key || 0) + 1 }));
     navigate('booking');
   }
 
@@ -72,9 +84,10 @@ export function CustomerPortalChat({ currentUser, onLogout, onUpdateProfile, onC
     setWorking(true);
     setNotice(null);
     try {
-      await salesCopilotApi.cancelCustomerAppointment(cancel.id);
+      if (cancel.can_withdraw) await salesCopilotApi.withdrawCustomerRequest(cancel.id);
+      else await salesCopilotApi.cancelCustomerAppointment(cancel.id);
       setCancel(null);
-      setNotice({ text: 'Đã hủy lịch hẹn.' });
+      setNotice({ text: cancel.can_withdraw ? 'Đã rút yêu cầu.' : 'Đã hủy lịch hẹn.' });
     } catch (error) {
       setCancel(null);
       setNotice({ error: true, text: error.message });
@@ -91,35 +104,29 @@ export function CustomerPortalChat({ currentUser, onLogout, onUpdateProfile, onC
   const needle = threadQuery.trim().toLocaleLowerCase('vi');
   const filtered = conversations.filter((row) => `${row.label} ${row.preview || ''} ${data?.advisor_name || ''}`.toLocaleLowerCase('vi').includes(needle));
 
-  return <div className="customer-live-portal">
-    <header className="cp-header">
-      <button type="button" className="cp-brand" onClick={() => navigate('overview')}>
-        <img src="/vinfast-official-logo.png?v=silver" alt="" /><span><strong>VinFast</strong><small>Cổng khách hàng</small></span>
-      </button>
-      <div className="cp-header-actions">{notificationButton}
-        <button type="button" className="cp-header-profile" aria-label="Mở hồ sơ cá nhân" onClick={() => navigate('profile')}><PortalAvatar name={currentUser.display_name} version={data?.profile?.avatar_version} /><strong>{currentUser.display_name}</strong></button>
-        <button type="button" className="cp-icon-button" onClick={onLogout} aria-label="Đăng xuất" title="Đăng xuất"><LogOut size={20} /></button>
-      </div>
-    </header>
-    <nav className="cp-nav" aria-label="Cổng khách hàng">
-      {pages.map(([value, label, Icon]) => <button key={value} type="button" aria-current={tab === value ? 'page' : undefined}
-        onClick={() => value === 'booking' ? openBooking('test_drive') : navigate(value)}>
-        <Icon size={18} /><span>{label}</span>{value === 'chat' && unread > 0 && <span className="cp-unread">{unread}</span>}
-      </button>)}
-    </nav>
+  return <div className="customer-live-portal vh-portal">
+    <CustomerPortalHeader tab={tab} onNavigate={navigate} onSection={showHomeSection} onLogout={onLogout}
+      notificationButton={notificationButton} unread={unread} vehicles={catalog.data || []}
+      onDetail={setDetail} name={currentUser.display_name} avatarVersion={data?.profile?.avatar_version} />
+    {tab === 'overview' ? <CustomerHome key={nav.driveKey} currentUser={currentUser} data={data}
+      catalog={catalog} onNavigate={navigate} onBooking={openBooking} onDetail={setDetail} onFavorite={favorite}
+      requestedModel={nav.model} onBookingDone={() => { summary.reload(); threads.reload(); }} />
+      : <div className="vh-portal-content">
     <main className="cp-main">
       {summary.isRefreshing && !data && <p role="status">Đang tải dữ liệu của bạn…</p>}
       {summary.error && <p className="cp-error" role="alert">{summary.error} <button className="cp-link" type="button" onClick={summary.reload}>Thử lại</button></p>}
       {notice && <p className={notice.error ? 'cp-error' : 'cp-summary'} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
-      {tab === 'overview' && <PortalOverview name={currentUser.display_name} data={data} onNavigate={navigate} onBooking={openBooking} />}
-      {(tab === 'vehicles' || tab === 'favorites') && <PortalVehicles key={tab} savedOnly={tab === 'favorites'}
-        favorites={data?.favorites || []} onFavorite={favorite} onBooking={openBooking} onExplore={() => navigate('vehicles')} />}
+      {(tab === 'vehicles' || tab === 'favorites') && <CustomerVehicleCatalog key={tab} savedOnly={tab === 'favorites'}
+        catalog={catalog} favorites={data?.favorites || []} onFavorite={favorite} onDetail={setDetail}
+        onExplore={() => navigate('vehicles')} onBooking={openBooking} />}
       {tab === 'booking' && <CustomerBooking key={booking.key} initial={booking} currentUser={currentUser} profile={data?.profile}
+        models={catalog.data?.map(({ model }) => model)}
         advisorConversationId={data?.advisor_name ? id : undefined}
         onDone={() => { summary.reload(); threads.reload(); }} onChat={(cid) => navigate('chat', cid)} onAppointments={() => navigate('appointments')} />}
       {tab === 'appointments' && data && <PortalAppointments appointments={data.appointments} requests={data.requests} advisor={data.advisor_name}
         target={sameTarget ? null : target}
-        onEdit={(item) => openBooking(item.kind, null, item)} onCancel={setCancel} onChat={() => navigate('chat')} onBooking={openBooking} />}
+        onEdit={(item) => openBooking(item.kind, null, item)} onCancel={setCancel} onWithdraw={setCancel}
+        onChat={() => navigate('chat')} onBooking={openBooking} />}
       {tab === 'profile' && data && <PortalProfile currentUser={currentUser} profile={data.profile}
         onSave={async (name, values) => { if (!name) throw new Error('Nhập họ và tên.'); await salesCopilotApi.saveCustomerContact(values); await onUpdateProfile({ name }); summary.reload(); }}
         onAvatar={async (file) => { await salesCopilotApi.saveCustomerAvatar(file); summary.reload(); }}
@@ -146,32 +153,38 @@ export function CustomerPortalChat({ currentUser, onLogout, onUpdateProfile, onC
               <div><h2>{data?.advisor_name || 'Tư vấn viên VinFast'}</h2>
                 {data?.showroom ? <span className="cp-meta"><MapPin size={14} />{data.showroom}</span> : <span>{data?.advisor_name ? 'Tư vấn viên phụ trách' : 'Đang chờ phân công'}</span>}</div>
             </header>
-            <Thread key={id} id={id} />
+            <Thread key={id} id={id} draft={drafts[id] || ''} pendingMessages={pendingMessages}
+              onDraft={(value) => setDrafts((current) => ({ ...current, [id]: value }))}
+              onSent={(value) => setDrafts((current) => current[id]?.trim() === value ? { ...current, [id]: '' } : current)} />
           </div>
         </div>}
       </section>}
     </main>
-    <Modal isOpen={Boolean(cancel)} onClose={() => { if (!working) setCancel(null); }} title="Hủy lịch hẹn">
+    </div>}
+    <CustomerVehicleDetails detail={detail} data={data} onClose={() => setDetail(null)}
+      onDrive={(model) => { setDetail(null); showHomeSection('lai-thu', model); }} onBooking={openBooking}
+      onFavorite={favorite} notice={notice} />
+    <Modal isOpen={Boolean(cancel)} onClose={() => { if (!working) setCancel(null); }} title={cancel?.can_withdraw ? 'Rút yêu cầu' : 'Hủy lịch hẹn'}>
       {cancel && <div className="cp-details">
-        <p>Bạn muốn hủy lịch {cancel.title} vào {formatAppointment(cancel.starts_at)}?</p>
-        <div className="cp-actions"><button className="cp-danger" type="button" onClick={cancelAppointment} disabled={working}>{working ? 'Đang hủy…' : 'Xác nhận hủy lịch'}</button>
-          <button className="cp-secondary" type="button" onClick={() => setCancel(null)} disabled={working}>Giữ lịch</button></div>
+        <p>{cancel.can_withdraw ? 'Yêu cầu sẽ ngừng được xử lý và vẫn hiển thị trong lịch sử.'
+          : `Bạn muốn hủy lịch ${cancel.title} vào ${formatAppointment(cancel.starts_at)}?`}</p>
+        <div className="cp-actions"><button className="cp-danger" type="button" onClick={cancelAppointment} disabled={working}>
+          {working ? 'Đang xử lý…' : cancel.can_withdraw ? 'Xác nhận rút yêu cầu' : 'Xác nhận hủy lịch'}</button>
+          <button className="cp-secondary" type="button" onClick={() => setCancel(null)} disabled={working}>{cancel.can_withdraw ? 'Giữ yêu cầu' : 'Giữ lịch'}</button></div>
       </div>}
     </Modal>
   </div>;
 }
 
-function Thread({ id }) {
+function Thread({ id, draft, onDraft, onSent, pendingMessages }) {
   const [messages, setMessages] = useState([]);
   const [before, setBefore] = useState(null);
-  const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [pageBusy, setPageBusy] = useState(null);
   const [checkedGaps, setCheckedGaps] = useState([]);
   const pages = useRef(new Set());
-  const request = useRef(null);
   const disposed = useRef(false);
   const recent = messages.findLast((item) => item.sender_role === 'sales')?.seq;
   const signals = useChatSignals(id, recent, true);
@@ -222,22 +235,23 @@ function Thread({ id }) {
   async function send(event) {
     event.preventDefault();
     const content = draft.trim();
-    if (!content || request.current?.busy) return;
-    const requestId = request.current?.content === content ? request.current.id : crypto.randomUUID();
-    request.current = { id: requestId, content, busy: true };
+    const previous = pendingMessages.current.get(id);
+    if (!content || previous?.busy) return;
+    const requestId = previous?.content === content ? previous.id : crypto.randomUUID();
+    pendingMessages.current.set(id, { id: requestId, content, busy: true });
     setSending(true);
     setError('');
     signals.sendTyping('');
     try {
       const item = await liveApi.send(id, content, requestId);
+      pendingMessages.current.delete(id);
+      onSent(content);
       if (disposed.current) return;
       setMessages((previous) => [...new Map([...previous, item].map((message) => [message.id, message])).values()].sort((a, b) => a.seq - b.seq));
-      setDraft((previous) => previous.trim() === content ? '' : previous);
-      request.current = null;
     } catch (failure) {
       setError(failure.message || 'Chưa gửi được. Nội dung đã được giữ lại để thử lại.');
     } finally {
-      if (request.current) request.current.busy = false;
+      if (pendingMessages.current.has(id)) pendingMessages.current.get(id).busy = false;
       setSending(false);
     }
   }
@@ -264,7 +278,7 @@ function Thread({ id }) {
     {signals.typing && <p role="status">Tư vấn viên đang soạn tin…</p>}
     <form onSubmit={send} className="cp-composer">
       <textarea aria-label="Tin nhắn" placeholder="Nhập tin nhắn…" value={draft} maxLength={4000} rows={2}
-        onChange={(event) => { setDraft(event.target.value); signals.sendTyping(event.target.value); }} />
+        onChange={(event) => { onDraft(event.target.value); signals.sendTyping(event.target.value); }} />
       <button className="cp-primary" type="submit" disabled={!draft.trim() || sending}><Send size={16} /> {sending ? 'Đang gửi…' : 'Gửi tin'}</button>
     </form>
   </div>;

@@ -208,9 +208,9 @@ def select_cases(dataset: Mapping[str, Any], case_ids: Sequence[str] = (), group
 
 def ensure_index_ready(retriever: Any, corpus_path: Path = CORPUS_PATH) -> dict[str, Any]:
     """Reuse an exact index, or initialize an empty one without clearing data."""
-    from src.config import get_settings
-    from src.knowledge.chunking import load_and_chunk_corpus
-    from src.knowledge.vector_store import InMemoryVectorStore
+    from backend.app.config import get_settings
+    from backend.app.knowledge.chunking import load_and_chunk_corpus
+    from backend.app.knowledge.vector_store import InMemoryVectorStore
 
     settings = get_settings()
     store = retriever.vector_store

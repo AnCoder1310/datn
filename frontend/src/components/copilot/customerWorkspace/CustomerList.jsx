@@ -30,6 +30,7 @@ export function CustomerList({
   status,
   error,
   onRetry,
+  onOpenRoleplay,
   analysisIds = {},
   batchProgress = null,
   onAnalyzeBatch,
@@ -249,6 +250,12 @@ export function CustomerList({
             {[1, 2, 3, 4, 5].map((id) => (
               <div className="sw-skeleton" key={id} />
             ))}
+          </div>
+        ) : status === 'qualification_required' ? (
+          <div className="sw-empty" role="status">
+            <strong>Cần đạt chuẩn tư vấn khách thật</strong>
+            <p>{error}</p>
+            {onOpenRoleplay && <button type="button" className="sw-text-button" onClick={onOpenRoleplay}>Mở Phòng luyện tập</button>}
           </div>
         ) : error ? (
           <div className="sw-empty" role="alert">

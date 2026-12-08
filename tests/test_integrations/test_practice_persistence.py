@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from src.integrations.practice_persistence import SQLCheckpointRepository, normalize_database_url
+from backend.app.integrations.practice_persistence import SQLCheckpointRepository, normalize_database_url
 
 
 def test_normalize_database_url_selects_psycopg_v3_for_hosted_postgres():

@@ -14,7 +14,7 @@ import { useCustomerWorkspace } from './customerWorkspace/useCustomerWorkspace';
 import { useWorkspaceStorage } from './customerWorkspace/workspaceStorage';
 import './customerWorkspace/customerWorkspace.css';
 
-export function CustomerSalesCopilotView({ currentUser, active = true, navigationIntent, onOpenDocument }) {
+export function CustomerSalesCopilotView({ currentUser, active = true, navigationIntent, onOpenDocument, onOpenRoleplay }) {
   const workspace = useCustomerWorkspace(currentUser, active);
   const { customers, selectedId, draftEnabled } = workspace;
   const [query, setQuery] = useState('');
@@ -264,6 +264,7 @@ export function CustomerSalesCopilotView({ currentUser, active = true, navigatio
             status={workspace.listStatus}
             error={workspace.listError}
             onRetry={workspace.loadList}
+            onOpenRoleplay={onOpenRoleplay}
             analysisIds={workspace.analysisIds}
             batchProgress={workspace.batchProgress}
             onAnalyzeBatch={workspace.analyzeBatch}

@@ -8,18 +8,18 @@ import pytest
 from langchain_openai import ChatOpenAI
 from pydantic import ValidationError
 
-from src.agents.copilot import model_io
-from src.agents.copilot.errors import CopilotModelOutputError
-from src.agents.copilot.graph import copilot_agent
-from src.agents.copilot.nodes import answer, guard, verification
-from src.agents.copilot.runtime import CopilotDependencyError
-from src.agents.copilot.state import (
+from backend.app.agents.copilot import model_io
+from backend.app.agents.copilot.errors import CopilotModelOutputError
+from backend.app.agents.copilot.graph import copilot_agent
+from backend.app.agents.copilot.nodes import answer, guard, verification
+from backend.app.agents.copilot.runtime import CopilotDependencyError
+from backend.app.agents.copilot.state import (
     GeneratedAnswer,
     IntakeDecision,
     Requirement,
     StructuredGroundingReview,
 )
-from src.agents.copilot.validation.structured import (
+from backend.app.agents.copilot.validation.structured import (
     render_answer,
     summarize_grounding_review,
     validate_generated_answer,

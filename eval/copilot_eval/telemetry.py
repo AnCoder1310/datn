@@ -7,7 +7,7 @@ from langsmith import tracing_context
 from langsmith.run_trees import RunTree
 from pydantic import BaseModel
 
-from src import observability as obs
+from backend.app import observability as obs
 
 
 def serial(value):

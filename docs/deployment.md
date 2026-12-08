@@ -48,7 +48,7 @@ The manager signs in and uses **Tài khoản** in the manager UI to create an Ad
 
 ## 3. Vercel frontend
 
-Import the same Git repository as a separate Vercel project. Set Root Directory `frontend`, Framework Preset `Vite`, Build Command `npm run build`, Output Directory `dist`. Set `RENDER_BACKEND_URL` in Vercel to the Render service's public HTTPS **origin**, such as `https://<backend-name>.onrender.com`, with no path. Redeploy when it changes. `frontend/vercel.mjs` generates rewrites for `/api/*` and `/health` and fails the build if the URL is missing or invalid. No database URL or API key belongs in Vercel.
+Import the same Git repository as a separate Vercel project. Set Root Directory to `frontend` and Framework Preset to `Next.js`. Let Vercel detect the build command and output directory. Set `RENDER_BACKEND_URL` to the Render service's public HTTPS origin (for example, `https://<backend-name>.onrender.com`) and redeploy when it changes. `frontend/next.config.mjs` provides rewrites for `/api/*`, `/health` and `/ready`. Database and provider credentials are configured on Render.
 
 The browser calls `/api/v1` on the Vercel domain; the rewrite forwards to Render and keeps the auth cookie on the frontend origin. Preview deployments need deliberate `CORS_ORIGINS` and environment settings.
 
@@ -77,4 +77,4 @@ After both the Render backend and Vercel frontend deploy, sign in as an Advisor 
 
 After deployment, request the Vercel URL's `/health` and `/api/v1/status`. Log in as the bootstrap manager, change the initial password, create a test advisor, change that advisor's password, assign a practice scenario, run one Copilot and one Practice flow, approve the evaluation, and verify assignment history and knowledge retrieval after a Render restart. `/health` is process liveness; it does not prove database, model, or retrieval readiness. Record the live checks before opening a PR into `develop`.
 
-References: [Render Free limitations](https://render.com/docs/free), [Render Docker services](https://render.com/docs/docker), [Neon pooled connections](https://neon.com/docs/connect/connection-pooling), [Neon pgvector](https://neon.com/docs/extensions/pgvector), [Vercel Vite](https://vercel.com/docs/frameworks/frontend/vite).
+References: [Render Free limitations](https://render.com/docs/free), [Render Docker services](https://render.com/docs/docker), [Neon pooled connections](https://neon.com/docs/connect/connection-pooling), [Neon pgvector](https://neon.com/docs/extensions/pgvector), [Vercel Next.js](https://vercel.com/docs/frameworks/full-stack/nextjs).

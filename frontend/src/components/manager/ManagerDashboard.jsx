@@ -333,7 +333,8 @@ function LeadAttention({ onNavigateTab }) {
     </div>
     <DataTable id="lead-attention" title="Khách hàng cần xử lý" rows={leads} rowKey={row => row.customer_id}
       status={queue.isRefreshing ? 'loading' : queue.status} error={queue.error} onRefresh={queue.reload}
-      remote={{ controls, total: queue.data?.total_items ?? leads.length }}
+      remote={{ controls, total: queue.data?.total_items ?? leads.length,
+        fetchPage: async page => (await salesCopilotApi.getManagerLeadAttention(page)).items }}
       empty="Không có yêu cầu lái thử chờ liên hệ hoặc công việc quá hạn." searchLabel="Tìm tên khách hoặc khu vực…"
       filters={[{ id: 'advisor_id', label: 'Tất cả tư vấn viên',
         options: qualified.map(item => ({ value: item.advisor_id, label: item.display_name })) }]}

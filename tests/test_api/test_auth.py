@@ -4,11 +4,11 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from src.api.auth import create_auth_router
-from src.config import Settings
-from src.integrations.auth_repository import SQLAuthRepository
-from src.models.auth import UserRole
-from src.services.auth import AuthService
+from backend.app.api.auth import create_auth_router
+from backend.app.config import Settings
+from backend.app.integrations.auth_repository import SQLAuthRepository
+from backend.app.models.auth import UserRole
+from backend.app.services.auth import AuthService
 
 
 async def build_test_app(tmp_path, *, secure_cookie: bool = False) -> FastAPI:
@@ -180,3 +180,124 @@ async def test_manager_can_rename_active_advisor_without_editing_identity(tmp_pa
         changed = (await manager.patch(path, json=data)).json()
         assert changed["display_name"] == "Tư vấn viên mới" and changed["username"] == "advisor.one"
         assert (await advisor.get("/api/v1/auth/me")).json() == changed
+
+
+@pytest.mark.asyncio
+async def test_login_cooldown_is_scoped_and_ignores_untrusted_headers(tmp_path):
+    app = await build_test_app(tmp_path)
+    path = "/api/v1/auth/login"
+    bad_login = {"username": " Advisor.One ", "password": "invalid fixture password"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("192.0.2.10", 10000)), base_url="http://test",
+    ) as client:
+        for attempt in range(8):
+            response = await client.post(path, json=bad_login, headers={"X-Forwarded-For": f"198.51.100.{attempt}"})
+            assert response.status_code == 401
+            assert response.json() == {"detail": "Invalid username or password."}
+        limited = await client.post(path, json=bad_login)
+        assert limited.status_code == 429
+        assert 0 < int(limited.headers["Retry-After"]) <= 300
+        assert "set-cookie" not in limited.headers
+        valid_other_account = await client.post(
+            path, json={"username": "manager.one", "password": "manager secure password"},
+        )
+        assert valid_other_account.status_code == 200
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("192.0.2.11", 10000)), base_url="http://test",
+    ) as client:
+        valid = await client.post(path, json={**bad_login, "password": "correct horse battery staple"})
+        assert valid.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_signup_throttles_invalid_submissions_and_auth_never_echoes_credentials(tmp_path):
+    app = await build_test_app(tmp_path)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        bad = {"username": "valid-name", "display_name": "Name", "password": "demo-secret"}
+        for _ in range(10):
+            response = await client.post("/api/v1/auth/customers", json=bad)
+            assert response.status_code == 422
+            assert bad["password"] not in response.text
+            assert "input" not in response.json()["detail"][0]
+        limited = await client.post("/api/v1/auth/customers", json={**bad, "password": "long synthetic password"})
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+
+        malformed = await client.post(
+            "/api/v1/auth/login",
+            content=b'{"password":"synthetic-malformed-json-secret"',
+            headers={"Content-Type": "application/json"},
+        )
+        assert malformed.status_code == 422
+        assert "synthetic-malformed-json-secret" not in malformed.text
+
+        oversized = await client.post("/api/v1/auth/login", json={"username": "missing", "password": "x" * 1025})
+        assert oversized.status_code == 422
+        assert "xxxxx" not in oversized.text
+        unknown_field = await client.post("/api/v1/auth/login", json={
+            "username": "missing", "password": "fixture", "sensitive-unknown-field": "ignored",
+        })
+        assert unknown_field.status_code == 422
+        assert "sensitive-unknown-field" not in unknown_field.text
+
+
+@pytest.mark.asyncio
+async def test_login_source_has_a_combined_attempt_budget(tmp_path):
+    app = await build_test_app(tmp_path)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        for index in range(30):
+            response = await client.post("/api/v1/auth/login", json={"username": f"fixture-{index}"})
+            assert response.status_code == 422
+        blocked = await client.post("/api/v1/auth/login", json={
+            "username": "manager.one", "password": "manager secure password",
+        })
+        assert blocked.status_code == 429
+        assert 0 < int(blocked.headers["Retry-After"]) <= 60
+
+
+@pytest.mark.asyncio
+async def test_customer_cannot_supply_or_gain_manager_role(tmp_path):
+    app = await build_test_app(tmp_path)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        body = {"username": "customer.valid", "display_name": "Fixture", "password": "long synthetic password"}
+        assert (await client.post("/api/v1/auth/customers", json={**body, "role": "manager"})).status_code == 422
+        assert (await client.post("/api/v1/auth/customers", json={**body, "username": " a "})).status_code == 422
+        created = await client.post("/api/v1/auth/customers", json=body)
+        assert created.status_code == 201
+        assert created.json()["role"] == "customer"
+        assert (await client.post("/api/v1/auth/login", json={
+            "username": body["username"], "password": body["password"],
+        })).status_code == 200
+        assert (await client.patch("/api/v1/auth/advisors/advisor-1", json={
+            "display_name": "Unauthorized rename",
+        })).status_code == 403
+        assert (await client.patch("/api/v1/auth/profile", json={
+            "display_name": "Fixture", "user_id": "manager-1", "role": "manager",
+        })).status_code == 422
+        assert (await client.get("/api/v1/auth/me")).json()["role"] == "customer"
+
+
+@pytest.mark.asyncio
+async def test_trusted_proxy_preserves_distinct_client_throttle_budgets(tmp_path):
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    app = ProxyHeadersMiddleware(await build_test_app(tmp_path), trusted_hosts=["192.0.2.1"])
+    transport = httpx.ASGITransport(app=app, client=("192.0.2.1", 10000))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        for _ in range(30):
+            malformed = await client.post(
+                "/api/v1/auth/login", json={"username": "fixture"},
+                headers={"X-Forwarded-For": "198.51.100.2"},
+            )
+            assert malformed.status_code == 422
+        blocked = await client.post(
+            "/api/v1/auth/login", json={"username": "fixture"},
+            headers={"X-Forwarded-For": "198.51.100.2"},
+        )
+        assert blocked.status_code == 429
+        admitted = await client.post(
+            "/api/v1/auth/login", json={"username": "manager.one", "password": "manager secure password"},
+            headers={"X-Forwarded-For": "198.51.100.3"},
+        )
+        assert admitted.status_code == 200

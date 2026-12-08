@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.agents.copilot import model_io
-from src.agents.copilot.context import evidence_fingerprints, format_selected_context
-from src.agents.copilot.nodes import evidence, verification
-from src.agents.copilot.state import (
+from backend.app.agents.copilot import model_io
+from backend.app.agents.copilot.context import evidence_fingerprints, format_selected_context
+from backend.app.agents.copilot.nodes import evidence, verification
+from backend.app.agents.copilot.state import (
     ClaimVerdict,
     EvidenceProof,
     GroundedClaim,
@@ -16,7 +16,7 @@ from src.agents.copilot.state import (
     StructuredGroundingReview,
     VerifiedAnswerSnapshot,
 )
-from src.agents.copilot.validation.structured import (
+from backend.app.agents.copilot.validation.structured import (
     render_answer,
     summarize_grounding_review,
     validate_grounding_review,

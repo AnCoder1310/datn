@@ -51,3 +51,23 @@ export function customerIntelligence(memory = {}, profile = {}, sourceAllowed = 
     .filter((point) => point.status === 'open' || !dedicated.has(key(point.answer || point.question || point.topic)));
   return { recap: text(memory.quick_summary) || text(memory.detailed_summary), keyPoints, outcomes, commitments };
 }
+
+export function customerConcernItems(intelligence, objections, unresolved) {
+  const knownTopics = new Set(intelligence.keyPoints.flatMap(point => [key(point.topic), key(point.question)]).filter(Boolean));
+  const open = intelligence.keyPoints.filter(point => point.status === 'open');
+  const completedTopics = new Set(intelligence.keyPoints.filter(point => point.status !== 'open')
+    .flatMap(point => [key(point.topic), key(point.question)]).filter(Boolean));
+  const openTexts = new Set(open.flatMap(point => [key(point.topic), key(point.question)]).filter(Boolean));
+  const recorded = objections.map(text).filter(value => key(value) && !completedTopics.has(key(value)));
+  const recordedKeys = new Set(recorded.map(key));
+  return unique([
+    ...recorded.filter(value => !openTexts.has(key(value)))
+      .map(value => ({ text: value, type: 'objection', sourceMessageIds: [] })),
+    ...open.map(point => ({
+      text: point.question || point.topic, sourceMessageIds: point.sourceMessageIds,
+      type: recordedKeys.has(key(point.topic)) || recordedKeys.has(key(point.question)) ? 'objection' : 'question',
+    })),
+    ...unresolved.map(text).filter(value => key(value) && !knownTopics.has(key(value)) && !recordedKeys.has(key(value)))
+      .map(value => ({ text: value, type: 'question', sourceMessageIds: [] })),
+  ], item => key(item.text));
+}

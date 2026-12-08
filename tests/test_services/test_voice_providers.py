@@ -8,7 +8,7 @@ try:
 except ImportError:
     texttospeech = None
 
-from src.services.voice import GoogleWaveNetSynthesizer, GroqWhisperTranscriber
+from backend.app.services.voice import GoogleWaveNetSynthesizer, GroqWhisperTranscriber
 
 
 @pytest.mark.asyncio

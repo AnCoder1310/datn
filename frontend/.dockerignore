@@ -1,4 +1,7 @@
 node_modules
+.next
+out
+.tmp
 dist
 .env*
 *.log

@@ -6,8 +6,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine
 
-from src.realtime.events import EventStore
-from src.realtime.hub import LiveHub
+from backend.app.realtime.events import EventStore
+from backend.app.realtime.hub import LiveHub
 
 
 @pytest.mark.asyncio

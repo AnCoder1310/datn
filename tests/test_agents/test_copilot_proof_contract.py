@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.agents.copilot.nodes.evidence import _choose_bundles
-from src.agents.copilot.state import EvidenceProof, StructuredGroundingReview
-from src.agents.copilot.validation.structured import (
+from backend.app.agents.copilot.nodes.evidence import _choose_bundles
+from backend.app.agents.copilot.state import EvidenceProof, StructuredGroundingReview
+from backend.app.agents.copilot.validation.structured import (
     bind_citation_dependencies,
     render_answer,
     summarize_grounding_review,

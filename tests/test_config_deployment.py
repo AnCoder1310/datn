@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.config import Settings
+from backend.app.config import Settings
 
 
 @pytest.mark.parametrize(

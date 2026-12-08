@@ -1,22 +1,25 @@
 import asyncio
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
-from src.agents.roleplay.customer_agent import CustomerAgent
-from src.agents.roleplay.graph import RoleplayGraph
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.turn_analyzer import TurnAnalyzer
-from src.agents.roleplay.voice_emotion import VoiceEmotion
-from src.api.practice_errors import PracticeAPIError, practice_exception_handler
-from src.api.recorded_practice import create_recorded_practice_routers
-from src.config import get_settings
-from src.integrations.practice_persistence import SQLCheckpointRepository
-from src.integrations.practice_records import SQLPracticeRecordsRepository
-from src.services.local_roleplay_call import LocalCall, LocalRoleplayCallService
-from src.services.practice import PracticeService, PracticeSessionView
-from src.services.recorded_practice import RecordedPracticeService
+from backend.app.agents.roleplay.customer_agent import CustomerAgent
+from backend.app.agents.roleplay.graph import RoleplayGraph
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.turn_analyzer import TurnAnalyzer
+from backend.app.agents.roleplay.voice_emotion import VoiceEmotion
+from backend.app.api.practice_errors import PracticeAPIError, practice_exception_handler
+from backend.app.api.recorded_practice import create_recorded_practice_routers
+from backend.app.config import get_settings
+from backend.app.integrations.practice_persistence import SQLCheckpointRepository
+from backend.app.integrations.practice_records import SQLPracticeRecordsRepository
+from backend.app.services.local_roleplay_call import LocalCall, LocalRoleplayCallService
+from backend.app.services.local_voice_models import LocalVoiceModels
+from backend.app.services.practice import PracticeService, PracticeSessionView
+from backend.app.services.realtime_roleplay import RealtimeError
+from backend.app.services.recorded_practice import RecordedPracticeService
 from tests.test_api.test_recorded_practice import ADVISOR_A, ADVISOR_B, SCENARIO, fake_identity
 
 
@@ -25,6 +28,8 @@ class LocalSpeechFixture:
         return None
 
     async def recognize(self, audio):
+        if audio == b"silent":
+            raise RealtimeError("voice_empty_transcript", "Chưa nghe rõ lời nói. Bạn hãy thử nói lại.")
         assert audio == b"speech"
         return "Anh thường đi bao xa mỗi ngày?", {"north": 0.91, "central": 0.06, "south": 0.03}
 
@@ -41,6 +46,36 @@ class LocalCustomerFixture:
 class AnalyzerFixture:
     async def analyze(self, *args):
         return {"next_step_attempted": True}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("result", "error", "reason"),
+    [
+        (True, None, None),
+        (False, None, "chưa thấy model qwen2.5:7b"),
+        (False, httpx.ConnectError("down"), "Không kết nối được với Ollama"),
+        (False, ValueError("invalid JSON"), "chưa trả được danh sách model"),
+    ],
+)
+async def test_voice_readiness_distinguishes_ollama_failures_without_requiring_accent(
+    tmp_path, monkeypatch, result, error, reason,
+):
+    monkeypatch.setattr("backend.app.services.local_voice_models.importlib.util.find_spec", lambda _: True)
+    dialogue = AsyncMock()
+    dialogue.model = "qwen2.5:7b"
+    dialogue.available.return_value = result
+    dialogue.available.side_effect = error
+    models = LocalVoiceModels(str(tmp_path), dialogue)
+    models.whisper_dir.mkdir()
+    for filename in ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt"):
+        (models.whisper_dir / filename).touch()
+
+    actual = await models.unavailable_reason()
+    if reason:
+        assert reason in actual
+    else:
+        assert actual is None
 
 
 @pytest.mark.asyncio
@@ -69,6 +104,11 @@ async def test_local_call_uses_same_saved_session_without_openai(tmp_path):
         assert (await client.post(path, json={"transport": "local"}, headers=ADVISOR_A)).status_code == 409
         assert (await client.post(active + "/turn", headers=ADVISOR_B)).status_code == 404
         assert (await client.post(active + "/turn", headers=ADVISOR_A)).json()["code"] == "voice_invalid_audio"
+        quiet_turn = await client.post(
+            active + "/turn", content=b"silent", headers={**ADVISOR_A, "content-type": "audio/wav"},
+        )
+        assert quiet_turn.status_code == 422
+        assert quiet_turn.json()["code"] == "voice_empty_transcript"
         assert (
             await client.post(session + "/message", headers=ADVISOR_A, json={"message": "Xin chào"})
         ).json()["code"] == "session_busy"

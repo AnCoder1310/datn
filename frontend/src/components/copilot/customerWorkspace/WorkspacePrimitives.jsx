@@ -24,7 +24,7 @@ export function IntelligenceCard({ icon: Icon = Sparkles, title, action, childre
   </section>;
 }
 
-export function DetailDialog({ title, children, onClose, footer, variant = 'dialog' }) {
+export function DetailDialog({ title, children, onClose, footer, variant = 'dialog', className = '' }) {
   const dialogRef = useRef(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
@@ -46,7 +46,7 @@ export function DetailDialog({ title, children, onClose, footer, variant = 'dial
     return () => { dialog.removeEventListener('keydown', onKeyDown); previous?.focus(); };
   }, []);
   return <div className={`sw-dialog-backdrop ${variant === 'drawer' ? 'sw-drawer-backdrop' : ''}`} onClick={onClose}>
-    <section ref={dialogRef} className={`sw-dialog ${variant === 'drawer' ? 'sw-tool-drawer' : ''}`} role="dialog" aria-modal="true" aria-labelledby="sw-detail-dialog-title" onClick={(event) => event.stopPropagation()}>
+    <section ref={dialogRef} className={`sw-dialog ${variant === 'drawer' ? 'sw-tool-drawer' : ''} ${className}`} role="dialog" aria-modal="true" aria-labelledby="sw-detail-dialog-title" onClick={(event) => event.stopPropagation()}>
       <div className="sw-dialog-heading"><h2 id="sw-detail-dialog-title">{title}</h2><IconButton label="Đóng cửa sổ" onClick={onClose}><X size={19} /></IconButton></div>
       <div className="sw-dialog-body">{children}</div>
       {footer && <div className="sw-dialog-footer">{footer}</div>}

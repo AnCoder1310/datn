@@ -6,10 +6,10 @@ import { CHANGE_EVENT } from '../agenda/agendaResource';
 import { displayDateTime } from './workspaceData';
 import { TaskEditor } from './CreateTaskDialog';
 
-function HistoricalSource({ customerId, analysisId, evidence }) {
+function HistoricalSource({ customerId, analysisId, evidence, excerpt }) {
   const [message, setMessage] = useState(null);
   const [error, setError] = useState('');
-  return <details><summary>Tin nguồn</summary><blockquote>{evidence.quote}</blockquote>
+  return <details open={excerpt || undefined}><summary>Tin nguồn</summary><blockquote>{evidence.quote}</blockquote>
     <button type="button" className="sw-text-button" onClick={async () => {
       setError('');
       try {
@@ -112,7 +112,8 @@ export function CustomerHistory({ customer }) {
         <small>{turn.analysis_id ? `Phiên ${turn.analysis_id.slice(0, 8)}` : 'Tin nhắn gần đây'} · {displayDateTime(turn.created_at)}{turn.analysis_id && turn.analysis_id !== state.analysis_id && ' · Phiên trước'}</small>
         <p><strong>{turn.query}</strong></p>
         <p>{turn.answer}</p>
-        {turn.evidence?.map((e, i) => <HistoricalSource key={i} customerId={customer.customerId} analysisId={turn.analysis_id} evidence={e} />)}
+        {turn.evidence?.map((e, i) => <HistoricalSource key={i} customerId={customer.customerId}
+          analysisId={turn.analysis_id} evidence={e} excerpt={turn.answer_mode === 'excerpts'} />)}
       </article>)}</div>
       <form className="sw-ci-composer-form" onSubmit={submitQuestion}>
         <div className="sw-composer-box">

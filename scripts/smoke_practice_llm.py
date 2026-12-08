@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import asyncio
 
-from src.agents.roleplay.customer_agent import CustomerAgent
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import RoleplayState
-from src.agents.roleplay.turn_analyzer import TurnAnalyzer
-from src.config import get_settings
-from src.integrations.practice_runtime import SharedLLMCustomerModel, SharedLLMTurnAnalysisModel
+from backend.app.agents.roleplay.customer_agent import CustomerAgent
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import RoleplayState
+from backend.app.agents.roleplay.turn_analyzer import TurnAnalyzer
+from backend.app.config import get_settings
+from backend.app.integrations.practice_runtime import SharedLLMCustomerModel, SharedLLMTurnAnalysisModel
 
 
 async def run_smoke() -> None:

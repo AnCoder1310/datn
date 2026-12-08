@@ -3,9 +3,9 @@
 import pytest
 from pydantic import ValidationError
 
-from src.agents.copilot import nodes
-from src.agents.copilot.state import ABSTAIN_ANSWER, CopilotResponse, GeneratedAnswer
-from src.api.copilot import CopilotQueryRequest, query_copilot
+from backend.app.agents.copilot import nodes
+from backend.app.agents.copilot.state import ABSTAIN_ANSWER, CopilotResponse, GeneratedAnswer
+from backend.app.api.copilot import CopilotQueryRequest, query_copilot
 from tests.test_agents.test_copilot_agentic import checked, draft_state, generated, scripted
 
 
@@ -91,7 +91,7 @@ async def test_copilot_api_returns_suggestions_without_changing_existing_fields(
             )
         }
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", fake_graph)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", fake_graph)
     response = await query_copilot(CopilotQueryRequest(query="Giá VF 8?"))
 
     assert response.answer == "Bảng giá có thông tin VF 8 [C1]."

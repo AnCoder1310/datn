@@ -15,9 +15,9 @@ from sqlalchemy import and_, or_, select, update
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.integrations.auth_repository import SQLAuthRepository  # noqa: E402
-from src.integrations.copilot_sessions import SQLCopilotSessionsRepository  # noqa: E402
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository  # noqa: E402
+from backend.app.integrations.auth_repository import SQLAuthRepository  # noqa: E402
+from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository  # noqa: E402
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository  # noqa: E402
 
 SEED_IDENTITIES = (
     ("Anh Minh Tuấn", "0912 345 678"),
@@ -74,8 +74,8 @@ def repair(engine, *, apply=False):
 def main():
     from sqlalchemy import create_engine
 
-    from src.config import get_settings
-    from src.integrations.practice_persistence import normalize_database_url
+    from backend.app.config import get_settings
+    from backend.app.integrations.practice_persistence import normalize_database_url
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")

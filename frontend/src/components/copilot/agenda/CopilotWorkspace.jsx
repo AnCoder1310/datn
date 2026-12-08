@@ -33,8 +33,8 @@ export function CopilotWorkspace({ currentUser, onOpenDocument, crmTarget, start
     try {
       const conversations = await salesCopilotApi.getConversations();
       setCreateCustomers([...new Map(conversations.map((item) => [item.customer_id, item])).values()]);
-    } catch {
-      setHomeError('Chưa tải được danh sách khách hàng để tạo công việc. Vui lòng thử lại.');
+    } catch (error) {
+      setHomeError(error.code === 'advisor_qualification_required' ? error.message : 'Chưa tải được danh sách khách hàng để tạo công việc. Vui lòng thử lại.');
     } finally {
       setOpeningTask(false);
     }
@@ -45,7 +45,7 @@ export function CopilotWorkspace({ currentUser, onOpenDocument, crmTarget, start
         <HomeShowroom onOpenCalendar={() => openCalendar()} onOpenQueue={() => navigate('customers')} onCreateTask={openHomeTask} creatingTask={openingTask} actionError={homeError} />
       </div>
       <div className="copilot-subpage" hidden={page !== 'dashboard'}><DashboardView currentUser={currentUser} active={page === 'dashboard'} onCreate={setCreateCustomers} onEdit={setEditing} onCustomer={openCustomer} onCalendar={openCalendar} onBookTestDrive={onBookTestDrive} onOpenPricing={onOpenPricing} onOpenRoleplay={onOpenRoleplay} focusedTask={focusedTask} onClearFocus={() => setFocusedTask(null)} /></div>
-      {customerOpened && <div className="copilot-subpage copilot-customers" hidden={page !== 'customers'}><CustomerSalesCopilotView onOpenDocument={onOpenDocument} currentUser={currentUser} active={page === 'customers'} navigationIntent={intent} /></div>}
+      {customerOpened && <div className="copilot-subpage copilot-customers" hidden={page !== 'customers'}><CustomerSalesCopilotView onOpenDocument={onOpenDocument} onOpenRoleplay={onOpenRoleplay} currentUser={currentUser} active={page === 'customers'} navigationIntent={intent} /></div>}
       {calendarOpened && <div className="copilot-subpage" hidden={page !== 'calendar'}><CalendarView currentUser={currentUser} active={page === 'calendar'} week={calendarWeek} onWeekChange={setCalendarWeek} onCreate={setCreateCustomers} onEdit={setEditing} onCustomer={openCustomer} onTask={(item) => { setFocusedTask(item); navigate('dashboard'); }} /></div>}
     </main>
     {createCustomers && <CreateTaskDialog customers={createCustomers} onClose={() => setCreateCustomers(null)} onCreate={async (values) => { await salesCopilotApi.createPersonalTask(values); setCreateCustomers(null); }} />}

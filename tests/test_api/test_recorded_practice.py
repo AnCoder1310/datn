@@ -7,21 +7,21 @@ import pytest
 from fastapi import FastAPI, Header, HTTPException
 from sqlalchemy import update
 
-from src.agents.roleplay.customer_agent import CustomerResponseError
-from src.agents.roleplay.graph import RoleplaySessionConflictError
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.api.auth import CurrentUserDependency, create_auth_router
-from src.api.practice_errors import PracticeAPIError, practice_exception_handler
-from src.api.recorded_practice import create_recorded_practice_routers
-from src.config import Settings
-from src.integrations.auth_repository import SQLAuthRepository
-from src.integrations.practice_records import SQLPracticeRecordsRepository
-from src.models.auth import AuthenticatedUser, UserRole
-from src.models.evaluation import CriterionType, SessionEvaluationResult
-from src.services.auth import AuthService
-from src.services.practice import PracticeEvaluationUnavailableError, PracticeResultView, PracticeSessionView
-from src.services.practice_records import CreateAssignmentInput
-from src.services.recorded_practice import RecordedPracticeService
+from backend.app.agents.roleplay.customer_agent import CustomerResponseError
+from backend.app.agents.roleplay.graph import RoleplaySessionConflictError
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.api.auth import CurrentUserDependency, create_auth_router
+from backend.app.api.practice_errors import PracticeAPIError, practice_exception_handler
+from backend.app.api.recorded_practice import create_recorded_practice_routers
+from backend.app.config import Settings
+from backend.app.integrations.auth_repository import SQLAuthRepository
+from backend.app.integrations.practice_records import SQLPracticeRecordsRepository
+from backend.app.models.auth import AuthenticatedUser, UserRole
+from backend.app.models.evaluation import CriterionType, SessionEvaluationResult
+from backend.app.services.auth import AuthService
+from backend.app.services.practice import PracticeEvaluationUnavailableError, PracticeResultView, PracticeSessionView
+from backend.app.services.practice_records import CreateAssignmentInput
+from backend.app.services.recorded_practice import RecordedPracticeService
 
 
 class AdvisorDirectoryStub:
@@ -308,6 +308,21 @@ async def test_assignment_flow_and_approved_performance_use_real_attempts(tmp_pa
         assert created.status_code == 201, created.text
         assignment_id = created.json()["assignment_id"]
         assert created.json()["status"] == "assigned"
+        plans = "/api/v1/manager/training-plans"
+        advisor_plans = "/api/v1/practice/training-plans"
+        plan_content = {"title": "Nâng chất lượng tư vấn", "objective": "Luyện phản hồi có căn cứ"}
+        payload = plan_content | {"advisor_id": "advisor-a", "assignment_ids": [assignment_id]}
+        assert (await client.post(plans, headers=advisor, json=payload)).status_code == 403
+        assert (await client.post(plans, headers=manager, json=payload | {"advisor_id": "advisor-b"})).status_code == 409
+        plan = await client.post(plans, headers=manager, json=payload)
+        assert plan.status_code == 201, plan.text
+        plan_id = plan.json()["plan_id"]
+        assert (await client.get(advisor_plans, headers=other)).json() == []
+        assert (await client.get(advisor_plans, headers=advisor)).json()[0]["completed_assignment_ids"] == []
+        assert (await client.post(f"{plans}/{plan_id}/archive", headers=manager)).status_code == 409
+        edited = await client.put(f"{plans}/{plan_id}", headers=manager, json=plan_content | {"objective": "Mục tiêu mới"})
+        assert edited.status_code == 200 and edited.json()["objective"] == "Mục tiêu mới"
+        assert (await client.put(f"{plans}/missing", headers=manager, json=plan_content)).status_code == 404
         assert (await client.get("/api/v1/practice/assignments", headers=other)).json() == []
         assert (await client.get("/api/v1/practice/assignments", headers=manager)).status_code == 403
         assert (
@@ -333,6 +348,12 @@ async def test_assignment_flow_and_approved_performance_use_real_attempts(tmp_pa
         session_id = started.json()["session_id"]
         assert (await client.get("/api/v1/practice/assignments", headers=advisor)).json()[0]["status"] == "in_progress"
         await records.complete(session_id, draft_for(session_id))
+        assert (await client.get(advisor_plans, headers=advisor)).json()[0]["completed_assignment_ids"] == [assignment_id]
+        assert (await client.put(f"{plans}/{plan_id}", headers=manager, json=plan_content)).status_code == 409
+        archived = await client.post(f"{plans}/{plan_id}/archive", headers=manager)
+        assert archived.status_code == 200 and archived.json()["archived_at"]
+        next_plan = await client.post(plans, headers=manager, json=payload | {"source_session_id": session_id})
+        assert next_plan.status_code == 201 and next_plan.json()["source_session_id"] == session_id
         assignment = (await client.get("/api/v1/manager/assignments", headers=manager)).json()[0]
         assert (assignment["status"], assignment["session_id"]) == ("completed", session_id)
         assert (

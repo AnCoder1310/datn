@@ -2,13 +2,13 @@
 
 import pytest
 
-from src.agents.copilot.insights import (
+from backend.app.agents.copilot.insights import (
     build_complementary_insights,
     build_product_insights,
 )
-from src.agents.copilot.nodes import answer as answer_nodes
-from src.agents.copilot.nodes import guard as guard_nodes
-from src.agents.copilot.state import (
+from backend.app.agents.copilot.nodes import answer as answer_nodes
+from backend.app.agents.copilot.nodes import guard as guard_nodes
+from backend.app.agents.copilot.state import (
     Citation,
     CopilotResponse,
     SelfCheckVerdict,

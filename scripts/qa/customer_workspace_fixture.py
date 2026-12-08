@@ -15,11 +15,11 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
-from src.api.sales_copilot import get_current_user, router
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.models.auth import AuthenticatedUser
-from src.models.sales_copilot import CustomerFact, CustomerProfileSnapshot, LeadStatus, SalesPreferences
-from src.services.sales_conversation_service import SalesConversationService
+from backend.app.api.sales_copilot import get_current_user, router
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.models.auth import AuthenticatedUser
+from backend.app.models.sales_copilot import CustomerFact, CustomerProfileSnapshot, LeadStatus, SalesPreferences
+from backend.app.services.sales_conversation_service import SalesConversationService
 
 app = FastAPI()
 identity = AuthenticatedUser(user_id="ui-fixture", username="fixture", display_name="Sales QA", role="advisor")
@@ -111,7 +111,7 @@ class FixtureAnalyzer:
 
 
 app.state.sales_copilot_analyzer = FixtureAnalyzer()
-app.mount("/", StaticFiles(directory=str(Path(__file__).resolve().parents[2] / "frontend/dist"), html=True), name="ui")
+app.mount("/", StaticFiles(directory=str(Path(__file__).resolve().parents[2] / "frontend/out"), html=True), name="ui")
 if __name__ == "__main__":
     import uvicorn
 

@@ -11,11 +11,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from src.api.sales_copilot import PublicTestDriveRequest, _record_test_drive, router
-from src.integrations.practice_persistence import normalize_database_url
-from src.integrations.sales_copilot_repository import AssignmentQueueConflict, SQLSalesCopilotRepository, UNASSIGNED_ADVISOR
-from src.models.sales_copilot import LeadStage, LeadStatus
-from src.services.public_lead_routing import LeadAssignment
+from backend.app.api.sales_copilot import PublicTestDriveRequest, _record_test_drive, router
+from backend.app.integrations.practice_persistence import normalize_database_url
+from backend.app.integrations.sales_copilot_repository import (
+    UNASSIGNED_ADVISOR,
+    AssignmentQueueConflict,
+    SQLSalesCopilotRepository,
+)
+from backend.app.models.sales_copilot import LeadStage, LeadStatus
+from backend.app.services.public_lead_routing import LeadAssignment
 
 ACTIVE = ("a", "b", "c")
 MANAGERS = ("manager",)
@@ -180,7 +184,7 @@ def test_manager_config_workflow_and_public_api_use_real_data(crm):
     app = FastAPI()
     app.state.sales_copilot_repository = repo
 
-    from src.api.sales_copilot import get_authenticated_identity
+    from backend.app.api.sales_copilot import get_authenticated_identity
 
     async def identity(x_role: str = Header(default="manager")):
         return SimpleNamespace(user_id=x_role, role=x_role)

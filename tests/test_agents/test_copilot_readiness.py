@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.knowledge import index_readiness as readiness
-from src.knowledge.vector_store import ChromaVectorStore, InMemoryVectorStore
+from backend.app.knowledge import index_readiness as readiness
+from backend.app.knowledge.vector_store import ChromaVectorStore, InMemoryVectorStore
 
 
 @pytest.fixture
@@ -87,7 +87,7 @@ def test_manifest_provenance_is_required(index, mutation):
 
 def test_chroma_uncached_audit_detects_stale_cache(index, tmp_path, monkeypatch):
     store, snapshot, settings = index
-    import src.knowledge.vector_store as module
+    import backend.app.knowledge.vector_store as module
 
     monkeypatch.setattr(
         module,
@@ -110,7 +110,7 @@ def test_chroma_uncached_audit_detects_stale_cache(index, tmp_path, monkeypatch)
 
 
 def test_postgres_reads_vectors_and_metadata_without_schema_change(index, monkeypatch):
-    from src.knowledge.pgvector_store import PgVectorStore
+    from backend.app.knowledge.pgvector_store import PgVectorStore
 
     store, snapshot, _ = index
     chunk = next(iter(snapshot.chunks.values()))
@@ -139,11 +139,11 @@ def test_postgres_reads_vectors_and_metadata_without_schema_change(index, monkey
 
 def test_bm25_snapshot_is_verified(index, monkeypatch):
     store, snapshot, settings = index
-    monkeypatch.setattr("src.config.get_settings", lambda: settings)
+    monkeypatch.setattr("backend.app.config.get_settings", lambda: settings)
     monkeypatch.setattr(
-        "src.knowledge.retrieval_service.get_retrieval_service", lambda: SimpleNamespace(vector_store=store)
+        "backend.app.knowledge.retrieval_service.get_retrieval_service", lambda: SimpleNamespace(vector_store=store)
     )
-    monkeypatch.setattr("src.agents.copilot.tools.get_bm25_search_engine", lambda: SimpleNamespace(_chunks=[]))
+    monkeypatch.setattr("backend.app.agents.copilot.tools.get_bm25_search_engine", lambda: SimpleNamespace(_chunks=[]))
     with pytest.raises(readiness.IndexNotReadyError, match="BM25"):
         readiness.check_copilot_index()
 
@@ -183,11 +183,11 @@ def test_app_liveness_survives_knowledge_initialization_failure(tmp_path):
     script = """
 import asyncio
 from httpx import ASGITransport, AsyncClient
-import src.knowledge.retrieval_service as retrieval
+import backend.app.knowledge.retrieval_service as retrieval
 def unavailable():
     raise RuntimeError('knowledge storage offline')
 retrieval.get_retrieval_service = unavailable
-from src.main import app
+from backend.app.main import app
 async def check():
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         assert (await client.get('/health')).status_code == 200

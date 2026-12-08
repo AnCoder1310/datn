@@ -38,11 +38,11 @@ MVP gồm **Copilot** tra cứu kiến thức xe/chính sách có trích nguồn
 |-------|-----------|
 | AI Agent | LangGraph + OpenRouter (chat, embedding, judge riêng) |
 | Backend | FastAPI + Python 3.11 |
-| Frontend | React 19 + Vite 8 |
+| Frontend | Next.js 16 App Router + React 19 |
 | Database | PostgreSQL + pgvector / SQLite + Chroma |
 | DevOps | Docker Compose + GitHub Actions; Render, Vercel, Neon |
 
-- **Frontend:** React 19, Vite 8 (Caddy khi chạy Docker, Vercel khi hosted).
+- **Frontend:** Next.js 16 App Router, React 19 (Caddy khi chạy Docker, Vercel khi hosted).
 - **Backend:** Python 3.11, FastAPI, LangGraph/LangChain, SQLAlchemy.
 - **AI:** OpenRouter (chat và embedding), hybrid retrieval (vector + BM25), LangSmith tùy chọn; giọng nói dùng Groq Whisper và Google WaveNet.
 - **Dữ liệu:** PostgreSQL + pgvector (Docker/hosted) hoặc SQLite + Chroma (chạy trực tiếp).
@@ -52,7 +52,7 @@ Kiến trúc chi tiết: [ARCHITECTURE.md](ARCHITECTURE.md) và [sơ đồ kiế
 
 ```mermaid
 flowchart LR
-  A[Advisor / Manager] --> UI[React + Vite]
+  A[Advisor / Manager] --> UI[Next.js + React]
   UI -->|REST + cookie| API[FastAPI]
   API --> CP[Copilot LangGraph]
   API --> RP[Practice LangGraph]
@@ -75,7 +75,7 @@ Sau khi tạo `.env` và điền các biến ở phần dưới, chọn chạy P
 
 Mô hình triển khai được mô tả là Render cho backend, Vercel cho frontend và Neon cho PostgreSQL + pgvector; xem [hướng dẫn triển khai](docs/deployment.md). Mô tả tính năng trong README phản ánh mã trên nhánh hiện tại; không khẳng định các thay đổi chưa merge đã có trên bản live. URL ở đầu README không xác nhận trạng thái backend hoặc uptime. Chỉ mở PR vào `develop` sau khi kiểm tra deployment thật.
 
-Cần Python 3.11, Node.js 22 tương thích Vite 8 (Docker dùng Node 22), npm và OpenRouter API key có quyền gọi chat/embedding. Lời gọi thật có thể phát sinh phí.
+Cần Python 3.11, Node.js 22.15 trở lên (Docker dùng Node 22), npm và OpenRouter API key có quyền gọi chat/embedding. Lời gọi thật có thể phát sinh phí.
 
 ```bash
 python3.11 -m venv .venv
@@ -99,7 +99,7 @@ cp .env.example .env
 | Trace Roleplay/Practice (tài khoản riêng) | `ROLEPLAY_LANGSMITH_TRACING`, `ROLEPLAY_LANGSMITH_API_KEY`, `ROLEPLAY_LANGSMITH_ENDPOINT`, `ROLEPLAY_LANGSMITH_PROJECT`, `ROLEPLAY_LANGSMITH_CAPTURE_CONTENT` |
 | Docker / hosted frontend | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `FRONTEND_PORT`, `RENDER_BACKEND_URL` |
 
-Theo [cấu hình Python](src/config.py), generator mặc định là `openai/gpt-6-luna`, embedding là `openai/text-embedding-3-small` qua OpenRouter. Judge mặc định dùng provider OpenRouter và model `deepseek/deepseek-v3.2`, temperature 0; runtime không cho judge trùng cả provider lẫn model với generator. Chạy trực tiếp mặc định SQLite ở `data/app.db` và Chroma ở `data/chroma`. Đổi embedding model cần reindex phù hợp. Xem [.env.example](.env.example) và [hướng dẫn database](docs/database-backends.md).
+Theo [cấu hình Python](backend/app/config.py), generator mặc định là `openai/gpt-6-luna`, embedding là `openai/text-embedding-3-small` qua OpenRouter. Judge mặc định dùng provider OpenRouter và model `deepseek/deepseek-v3.2`, temperature 0; runtime không cho judge trùng cả provider lẫn model với generator. Chạy trực tiếp mặc định SQLite ở `data/app.db` và Chroma ở `data/chroma`. Đổi embedding model cần reindex phù hợp. Xem [.env.example](.env.example) và [hướng dẫn database](docs/database-backends.md).
 
 Trong `.env`, đặt `DEMO_ADVISOR_PASSWORD` và `DEMO_MANAGER_PASSWORD` riêng, rồi seed tài khoản local:
 
@@ -122,11 +122,20 @@ Script tạo khoảng 80 lượt luyện tập hoàn thành trong 6 tuần cho 4
 
 Toàn bộ dữ liệu này là **hư cấu**, không chứa thông tin cá nhân, và **không bao giờ** được dùng làm bằng chứng đánh giá (evaluation) hay chất lượng mô hình. Script không chặn production, nên hãy kiểm tra `DATABASE_URL` trước khi `--apply`.
 
-Chạy hai terminal từ thư mục gốc repo:
+Từ thư mục gốc repo, cài thư viện frontend rồi khởi chạy cả hai dịch vụ:
+
+```bash
+npm ci --prefix frontend
+./start.sh
+```
+
+Script chạy FastAPI và Next.js trên máy cục bộ. Khi cổng bị chiếm, script dừng và báo cổng cần đổi. Dùng `BACKEND_PORT` và `FRONTEND_PORT` nếu cần chọn cổng khác. Các lệnh nạp dữ liệu demo ở trên được chạy riêng khi cần.
+
+Để khởi chạy từng dịch vụ, dùng hai terminal từ thư mục gốc repo:
 
 ```bash
 source .venv/bin/activate
-uvicorn src.main:app --reload --port 8000
+uvicorn backend.app.main:app --reload --port 8000
 ```
 
 ```bash
@@ -135,7 +144,7 @@ npm ci
 npm run dev
 ```
 
-Mở <http://localhost:3000>. Vite proxy `/api` và `/health` sang cổng 8000; Swagger ở <http://localhost:8000/docs>. Lần khởi động đầu ingest corpus nếu Chroma rỗng. `/health` trả 200 **không chứng minh** Copilot/provider hoạt động; cần gửi câu hỏi thật. Nếu không dùng Vite proxy, cấu hình `CORS_ORIGINS` tương ứng frontend origin.
+Mở <http://localhost:3000>. Next.js chuyển tiếp `/api/*`, WebSocket, `/health` và `/ready` sang cổng 8000; Swagger ở <http://localhost:8000/docs>. Lần khởi động đầu ingest corpus nếu Chroma rỗng. `/health` trả 200 **không chứng minh** Copilot/provider hoạt động; cần gửi câu hỏi thật. Đặt `AI_SALE_BACKEND_UPSTREAM` nếu FastAPI chạy ở địa chỉ khác và bổ sung origin frontend vào `CORS_ORIGINS` khi dùng cổng hoặc tên miền riêng.
 
 ### Chạy Docker
 
@@ -161,9 +170,9 @@ Bốn kịch bản hiện có trong [scenarios.json](data/scenarios/scenarios.js
 | `SCENARIO_03_VF6_APARTMENT` | Gia đình ở chung cư lo hạ tầng sạc cho VF 6 |
 | `SCENARIO_04_VF6_ECO_PLUS_UPSELL` | Chị Hà cân nhắc VF 6 Eco hay nâng lên Plus |
 
-Kịch bản 04 chấp nhận cả `close_eco` và `upsell_plus`; upsell là kết quả ưu tiên, không phải kết quả duy nhất hợp lệ. Evaluator đọc cấu hình từng kịch bản và `policy_expectations`, dùng `sales-rubric-v6` cho năm tiêu chí khám phá nhu cầu, kiến thức sản phẩm, xử lý phản đối, chính xác chính sách và chốt bước tiếp theo. Mỗi tiêu chí có ba mục kiểm tra về cơ hội, cách thực hiện và mức độ áp dụng vào tình huống của khách. Các mục đã quan sát cần trích dẫn đúng từ hội thoại. Mức độ đối chiếu với nguồn ảnh hưởng tới điểm kiến thức sản phẩm và chính sách. Tiêu chí thiếu cơ hội hoặc bằng chứng được đánh dấu `unassessed`. Xem [evaluator](src/agents/roleplay/evaluator.py) và [prompt rubric](src/agents/roleplay/prompts/evaluator.py).
+Kịch bản 04 chấp nhận cả `close_eco` và `upsell_plus`; upsell là kết quả ưu tiên, không phải kết quả duy nhất hợp lệ. Evaluator đọc cấu hình từng kịch bản và `policy_expectations`, dùng `sales-rubric-v6` cho năm tiêu chí khám phá nhu cầu, kiến thức sản phẩm, xử lý phản đối, chính xác chính sách và chốt bước tiếp theo. Mỗi tiêu chí có ba mục kiểm tra về cơ hội, cách thực hiện và mức độ áp dụng vào tình huống của khách. Các mục đã quan sát cần trích dẫn đúng từ hội thoại. Mức độ đối chiếu với nguồn ảnh hưởng tới điểm kiến thức sản phẩm và chính sách. Tiêu chí thiếu cơ hội hoặc bằng chứng được đánh dấu `unassessed`. Xem [evaluator](backend/app/agents/roleplay/evaluator.py) và [prompt rubric](backend/app/agents/roleplay/prompts/evaluator.py).
 
-Guardrail hai lớp gồm [lọc cục bộ](src/agents/roleplay/guardrails.py) trước lời gọi model và cờ `unsafe_or_abusive` của analyzer. Vi phạm dẫn tới `advisor_misconduct`, dừng hội thoại; evaluator ép điểm đã chấm về 1. Lỗi Practice có mã ổn định và thông báo tiếng Việt từ [practice_errors.py](src/api/practice_errors.py), được UI ánh xạ thành notice dialog với hành động phù hợp như thử lại hoặc đăng nhập.
+Guardrail hai lớp gồm [lọc cục bộ](backend/app/agents/roleplay/guardrails.py) trước lời gọi model và cờ `unsafe_or_abusive` của analyzer. Vi phạm dẫn tới `advisor_misconduct`, dừng hội thoại; evaluator ép điểm đã chấm về 1. Lỗi Practice có mã ổn định và thông báo tiếng Việt từ [practice_errors.py](backend/app/api/practice_errors.py), được UI ánh xạ thành notice dialog với hành động phù hợp như thử lại hoặc đăng nhập.
 
 1. Đăng nhập Advisor. Hỏi Copilot: **“Giá niêm yết VF 8 Thế hệ mới theo bảng giá VinFast là bao nhiêu?”** Mở citation. Câu ngoài kho: **“Giá bảo hiểm chính xác của đại lý X ngày mai là bao nhiêu?”** phải không tự bịa.
 2. Vào Practice Room, chọn **VF 5 Plus — khách chạy dịch vụ**. Tư vấn viên mở lời chào khách trước; khách phản hồi theo nhu cầu của kịch bản. Hỏi quãng đường/ngày, tiền xăng Vios thực tế và giờ nghỉ/sạc; xử lý lo ngại chi phí, tránh cam kết tiết kiệm khi chưa đủ dữ liệu. Kết thúc để xem điểm AI dự thảo, transcript evidence và lịch sử.
@@ -188,16 +197,16 @@ Dùng `.venv` làm môi trường Python chính. Dependency trực tiếp nằm 
 
 ### Kiến trúc, kiểm thử và bằng chứng
 
-Xem [sơ đồ kiến trúc](docs/architecture_diagram.md) và [hướng dẫn Database](docs/database-backends.md). React/Vite gọi FastAPI bằng cookie phiên; Copilot dùng LangGraph, hybrid retrieval, vector index và OpenRouter. Practice dùng LangGraph giữ trạng thái, AI Customer, evaluator rubric có evidence và manager HITL. Docker dùng PostgreSQL + pgvector local; chạy Python trực tiếp mặc định SQLite + Chroma (hoặc PostgreSQL hosted khi cấu hình `DATABASE_URL`). Dữ liệu trên ổ local **không tự bền vững** khi deploy lên filesystem tạm.
+Xem [sơ đồ kiến trúc](docs/architecture_diagram.md) và [hướng dẫn Database](docs/database-backends.md). Next.js gọi FastAPI bằng cookie phiên; Copilot dùng LangGraph, hybrid retrieval, vector index và OpenRouter. Practice dùng LangGraph giữ trạng thái, AI Customer, evaluator rubric có evidence và manager HITL. Docker dùng PostgreSQL + pgvector local; chạy Python trực tiếp mặc định SQLite + Chroma (hoặc PostgreSQL hosted khi cấu hình `DATABASE_URL`). Dữ liệu trên ổ local **không tự bền vững** khi deploy lên filesystem tạm.
 
 ```bash
-ruff check src tests
-ruff format --check src tests
+ruff check backend tests
+ruff format --check backend tests
 pytest tests -q
-cd frontend && npm run lint && npm run build
+cd frontend && npm run lint && npm test && npm run build
 ```
 
-Workflow [CI](.github/workflows/ci.yml) chạy Ruff và pytest backend trên push/PR vào `main`/`develop`; lint/build frontend và kiểm tra format ở trên là kiểm tra riêng, chưa nằm trong workflow này.
+Workflow [CI](.github/workflows/ci.yml) chạy Ruff, pytest, ESLint, kiểm thử frontend và build Next.js trên push hoặc PR vào `main` và `develop`.
 
 Kiểm thử phần mềm khác đánh giá AI. [Báo cáo Gate 2](eval/results/gate2_manual_cases_2026-10-04.md) ghi 5 ca thủ công với input, output quan sát, expected và giới hạn. [Benchmark Copilot 50 case](eval/datasets/copilot_benchmark.json) là tập rộng hơn, **không tự chứng minh 50 lời gọi thật đã chạy**. Các smoke trước nằm trong `eval/results/`. Trạng thái GitHub Actions phải xem trên PR; job không bắt đầu không phải CI pass.
 
@@ -207,8 +216,21 @@ Feature branch → PR `develop` → kiểm tra/review → PR `develop` → `main
 
 ```text
 .
-├── src/                 # FastAPI, agents, services, integrations, knowledge
-├── frontend/            # React/Vite, API client, giao diện Advisor/Manager
+├── backend/
+│   └── app/
+│       ├── main.py       # Khởi tạo FastAPI và đăng ký router
+│       ├── api/          # Các router HTTP
+│       ├── realtime/     # WebSocket và sự kiện
+│       ├── models/       # Schema Pydantic
+│       ├── services/    # Nghiệp vụ
+│       └── integrations/ # Repository và kết nối hạ tầng
+├── frontend/
+│   ├── src/
+│   │   ├── app/         # Next.js App Router và workspace
+│   │   ├── components/  # Giao diện theo nhóm tính năng
+│   │   ├── api/         # HTTP client gọi FastAPI
+│   │   └── styles/      # CSS dùng chung
+│   └── public/          # Media và AudioWorklet
 ├── data/                # Scenario JSON, corpus và dữ liệu local
 ├── tests/               # Kiểm thử backend
 ├── eval/                # Dataset và kết quả đánh giá AI

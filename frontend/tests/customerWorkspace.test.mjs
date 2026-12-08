@@ -33,6 +33,33 @@ test('legacy intelligence collapses duplicate open issues and leaves optional se
   assert.deepEqual(customer.intelligence.commitments, []);
 });
 
+test('customer concerns include saved open topics once with the original message link', () => {
+  const customer = toWorkspaceCustomer(item, { message_total: 30, profile: {
+    objections_and_concerns: ['Điểm sạc', 'Màu xe'], unresolved_questions: ['Có trạm sạc gần nhà không?', 'Bảo hành'],
+  }, memory: {
+    pending_items: ['Điểm sạc', 'Bảo hành'],
+    customer_intelligence: { key_points: [
+      { topic: 'Điểm sạc', question: 'Có trạm sạc gần nhà không?', status: 'open', source_message_ids: ['m1'] },
+      { topic: 'Màu xe', status: 'answered' },
+    ] },
+  } });
+  assert.deepEqual(customer.concernItems, [
+    { text: 'Có trạm sạc gần nhà không?', type: 'objection', sourceMessageIds: ['m1'] },
+    { text: 'Bảo hành', type: 'question', sourceMessageIds: [] },
+  ]);
+});
+
+test('empty profile uses the listed model or shows customer mentions without changing profile facts', () => {
+  assert.equal(toWorkspaceCustomer(item, { profile: { interested_models: [] } }).model, 'VF 6');
+  const customer = toWorkspaceCustomer({ ...item, interested_models: [] }, { profile: {}, messages: [
+    { id: 'sales', sender_role: 'sales', content: 'Em tư vấn VF 9.' },
+    { id: 'customer', sender_role: 'customer', content: 'Chị muốn lái thử VF-8.' },
+  ] });
+  assert.equal(customer.model, '');
+  assert.equal(customer.budget, 'Chưa xác định');
+  assert.deepEqual(customer.mentionedModels, [{ name: 'VF 8', sourceMessageId: 'customer' }]);
+});
+
 test('a legacy promise duplicated in key_promises keeps its message evidence', () => {
   const customer = toWorkspaceCustomer(item, { message_total: 80, memory: {
     key_promises: ['Sales gửi báo giá.'], timeline: [

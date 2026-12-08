@@ -26,10 +26,11 @@ const columns = [
 export function ManagerAuditView() {
   const controls = useTableQuery({ defaultSort: { id: 'time', order: 'desc' } });
   const { query } = controls;
-  const logs = useLoad(() => managerApi.getAuditLogs({
-    page: query.page, pageSize: query.pageSize, search: query.search, action: query.filters.action,
-    dateFrom: query.filters.dateFrom, dateTo: query.filters.dateTo, order: query.sort.order,
-  }), JSON.stringify(query), 'Không thể tải nhật ký kiểm toán.');
+  const getLogs = page => managerApi.getAuditLogs({
+    page: page.page, pageSize: page.pageSize, search: page.search, action: page.filters.action,
+    dateFrom: page.filters.dateFrom, dateTo: page.filters.dateTo, order: page.sort.order,
+  });
+  const logs = useLoad(() => getLogs(query), JSON.stringify(query), 'Không thể tải nhật ký kiểm toán.');
   useLiveEvent(({ event_type, payload }) => {
     if (event_type === 'live.ready' || (event_type === 'manager.changed' && payload.state === 'audit')) logs.reload();
   });
@@ -43,7 +44,8 @@ export function ManagerAuditView() {
         onRefresh={logs.reload} searchLabel="Tìm người thực hiện, mã hoặc nội dung…"
         filters={[{ id: 'action', label: 'Tất cả hành động', options: Object.entries(actions).map(([value, label]) => ({ value, label })) },
           { id: 'dateFrom', label: 'Từ ngày', type: 'date', advanced: true }, { id: 'dateTo', label: 'Đến ngày', type: 'date', advanced: true }]}
-        remote={{ controls, total: logs.data?.total_items || 0 }} />
+        remote={{ controls, total: logs.data?.total_items || 0,
+          fetchPage: async page => (await getLogs(page)).items }} />
     </section>
   </>;
 }

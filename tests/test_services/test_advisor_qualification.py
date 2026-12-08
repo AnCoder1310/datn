@@ -1,8 +1,14 @@
-from src.models.evaluation import (
-    CriterionEvaluation, CriterionStatus, CriterionType, FactualFinding,
-    FactualClaimStatus, ReviewStatus, SessionEvaluationResult, TranscriptEvidence,
+from backend.app.models.evaluation import (
+    CriterionEvaluation,
+    CriterionStatus,
+    CriterionType,
+    FactualClaimStatus,
+    FactualFinding,
+    ReviewStatus,
+    SessionEvaluationResult,
+    TranscriptEvidence,
 )
-from src.services.advisor_qualification import evaluate_qualification
+from backend.app.services.advisor_qualification import evaluate_qualification
 
 
 def _evaluation(scores, *, review=ReviewStatus.MANAGER_APPROVED, critical=False):

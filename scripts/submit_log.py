@@ -14,10 +14,16 @@ import os
 import shutil
 import sys
 import time
-import urllib.request
 import urllib.error
-from datetime import datetime, timezone
+import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.log_hook import private_log_file  # noqa: E402
+from backend.app.security import redact_credentials, redact_log_entry  # noqa: E402
 
 try:
     from dotenv import load_dotenv
@@ -42,10 +48,17 @@ def _archive(pending: Path) -> None:
     if not pending.exists() or pending.stat().st_size == 0:
         return
     ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
     archive_file = ARCHIVE_DIR / f"{today}.jsonl"
-    with open(pending, "rb") as src, open(archive_file, "ab") as dst:
-        shutil.copyfileobj(src, dst)
+    with open(pending, encoding="utf-8") as src, open(
+        archive_file, "a", encoding="utf-8", opener=private_log_file,
+    ) as dst:
+        for line in src:
+            try:
+                line = json.dumps(redact_log_entry(json.loads(line)), ensure_ascii=False) + "\n"
+            except json.JSONDecodeError:
+                line = redact_credentials(line)
+            dst.write(line)
 
 
 def _restore_pending(pending: Path) -> None:
@@ -56,7 +69,7 @@ def _restore_pending(pending: Path) -> None:
     if LOG_FILE.exists():
         # Concat: pending (older) + LOG_FILE (newer) → LOG_FILE
         tmp = LOG_FILE.with_suffix(".merge.jsonl")
-        with open(tmp, "wb") as out:
+        with open(tmp, "wb", opener=private_log_file) as out:
             with open(pending, "rb") as a:
                 shutil.copyfileobj(a, out)
             with open(LOG_FILE, "rb") as b:
@@ -96,7 +109,7 @@ def main():
                 leftover_lines.append(line)
                 continue
             try:
-                entries.append(json.loads(stripped))
+                entries.append(redact_log_entry(json.loads(stripped)))
             except json.JSONDecodeError:
                 pass  # drop unparseable line
 
@@ -124,7 +137,7 @@ def main():
     except urllib.error.URLError as e:
         # Failure: restore the whole pending (including leftover) for next push.
         _restore_pending(pending)
-        print(f"[ai-log] Submit failed: {e} — logs kept locally.", file=sys.stderr)
+        print(f"[ai-log] Submit failed ({type(e).__name__}) — logs kept locally.", file=sys.stderr)
         sys.exit(0)  # Don't block push on server error
 
     # Success: archive the submitted batch, then handle any leftover.
@@ -134,7 +147,7 @@ def main():
     if leftover_lines:
         # More than BATCH_LIMIT entries existed; put the rest back so the
         # next push picks them up.
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
+        with open(LOG_FILE, "a", encoding="utf-8", opener=private_log_file) as f:
             f.writelines(leftover_lines)
         print(
             f"[ai-log] {len(leftover_lines)} entries deferred to next push.",

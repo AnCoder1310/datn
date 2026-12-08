@@ -7,12 +7,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.qa.customer_workspace_fixture import app, engine, identity, repo  # noqa: E402
-from src.agents.copilot.runtime import CopilotAdmission  # noqa: E402
-from src.agents.copilot.state import Citation, CopilotResponse  # noqa: E402
-from src.api.copilot import router  # noqa: E402
-from src.config import get_settings  # noqa: E402
-from src.integrations.copilot_sessions import SQLCopilotSessionsRepository  # noqa: E402
-from src.services import copilot_query  # noqa: E402
+from backend.app.agents.copilot.runtime import CopilotAdmission  # noqa: E402
+from backend.app.agents.copilot.state import Citation, CopilotResponse  # noqa: E402
+from backend.app.api.copilot import router  # noqa: E402
+from backend.app.config import get_settings  # noqa: E402
+from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository  # noqa: E402
+from backend.app.services import copilot_query  # noqa: E402
 
 # Register the real knowledge API ahead of the existing static frontend mount.
 ui = app.router.routes.pop()

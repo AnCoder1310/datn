@@ -3,10 +3,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from src.agents.roleplay.turn_analyzer import PolicyConflict, TurnAnalysis, VoiceTurnAnalysis
-from src.agents.roleplay.voice_emotion import EmotionProposal, VoiceEmotion, react_to_advisor, react_to_customer
-from src.agents.roleplay.voice_selector import select_speaker
-from src.services.emotional_speech import EmotionalSpeech, synthesis_text
+from backend.app.agents.roleplay.turn_analyzer import PolicyConflict, TurnAnalysis, VoiceTurnAnalysis
+from backend.app.agents.roleplay.voice_emotion import EmotionProposal, VoiceEmotion, react_to_advisor, react_to_customer
+from backend.app.agents.roleplay.voice_selector import select_speaker
+from backend.app.services.emotional_speech import EmotionalSpeech, synthesis_text
 
 
 def state(*, active=(), resolved=(), discoveries=(), trust=2):

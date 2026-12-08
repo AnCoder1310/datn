@@ -1,106 +1,88 @@
 #!/bin/bash
-# ==============================================================================
-# Script khởi chạy toàn bộ hệ thống VinFast AI Sales Enablement (Backend + Frontend)
-# ==============================================================================
+set -euo pipefail
 
-set -e
+project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$project_dir"
 
-DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-cd "$DIR"
-export PYTHONPATH="$DIR"
-
-echo "=========================================================="
-echo "  🚗 VINFAST AI SALES ENABLEMENT — SYSTEM STARTUP"
-echo "=========================================================="
-
-# 1. Tìm Python Virtual Environment chuẩn
-PYTHON_BIN=""
-if [ -x "$DIR/.venv/bin/python" ]; then
-    PYTHON_BIN="$DIR/.venv/bin/python"
-elif [ -x "/Users/truongan/P-043-deployment/.venv/bin/python" ]; then
-    PYTHON_BIN="/Users/truongan/P-043-deployment/.venv/bin/python"
-elif [ -x "/opt/homebrew/bin/python3.11" ]; then
-    PYTHON_BIN="/opt/homebrew/bin/python3.11"
-else
-    PYTHON_BIN="python3"
+backend_port="${BACKEND_PORT:-8000}"
+frontend_port="${FRONTEND_PORT:-3000}"
+python_bin=python3
+if [ -x .venv/bin/python ]; then
+    python_bin="$project_dir/.venv/bin/python"
 fi
 
-if [ -f "$DIR/.venv/bin/activate" ]; then
-    source "$DIR/.venv/bin/activate"
-elif [ -f "/Users/truongan/P-043-deployment/.venv/bin/activate" ]; then
-    source "/Users/truongan/P-043-deployment/.venv/bin/activate"
+if [ ! -x frontend/node_modules/.bin/next ]; then
+    echo "Chưa cài thư viện frontend. Chạy npm ci --prefix frontend trước." >&2
+    exit 1
 fi
 
-echo "[✓] Sử dụng Python: $($PYTHON_BIN --version 2>&1) tại $PYTHON_BIN"
+"$python_bin" - "$backend_port" "$frontend_port" <<'PY'
+import socket
+import sys
 
-# 2. Dọn dẹp tiến trình cũ trên cổng 8000 và 3000 nếu có để tránh xung đột cổng
-echo "[i] Kiểm tra và giải phóng cổng 8000 & 3000..."
-OLD_8000=$(lsof -ti :8000 2>/dev/null || true)
-if [ -n "$OLD_8000" ]; then
-    echo "[i] Dọn tiến trình cũ cổng 8000 (PID: $OLD_8000)..."
-    kill -9 $OLD_8000 2>/dev/null || true
-    sleep 1
-fi
+ports = []
+for name, value in zip(("BACKEND_PORT", "FRONTEND_PORT"), sys.argv[1:]):
+    if not value.isascii() or not value.isdecimal() or len(value) > 5 or not 1 <= int(value) <= 65535:
+        sys.exit(f"{name} phải là số nguyên từ 1 đến 65535.")
+    ports.append((name, int(value)))
 
-OLD_3000=$(lsof -ti :3000 2>/dev/null || true)
-if [ -n "$OLD_3000" ]; then
-    echo "[i] Dọn tiến trình cũ cổng 3000 (PID: $OLD_3000)..."
-    kill -9 $OLD_3000 2>/dev/null || true
-    sleep 1
-fi
+if ports[0][1] == ports[1][1]:
+    sys.exit("BACKEND_PORT và FRONTEND_PORT phải khác nhau.")
 
-# 3. Đồng bộ & Nạp sẵn dữ liệu demo (Users, Practice, Dashboard)
-echo "[i] Nạp sẵn dữ liệu hệ thống (Users, Khách hàng, Công việc, Kịch bản)..."
-$PYTHON_BIN scripts/seed_demo_users.py
-$PYTHON_BIN scripts/seed_practice_showcase.py --apply
-$PYTHON_BIN scripts/seed_dashboard_demo.py --owner advisor-demo --apply
+for name, port in ports:
+    try:
+        with socket.socket() as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("127.0.0.1", port))
+    except OSError as error:
+        sys.exit(f"Không thể dùng cổng {port} ({name}): {error.strerror}. Hãy chọn cổng khác hoặc kiểm tra quyền mở cổng.")
+PY
 
-# 4. Khởi chạy Backend FastAPI trên port 8000
-echo "[i] Đang khởi chạy Backend FastAPI trên http://127.0.0.1:8000..."
-$PYTHON_BIN -m uvicorn src.main:app --reload --host 127.0.0.1 --port 8000 &
-BACKEND_PID=$!
-echo "[✓] Backend PID: $BACKEND_PID"
-
+backend_pid=
+frontend_pid=
 cleanup() {
-    echo ""
-    echo "[i] Đang dừng hệ thống..."
-    kill -9 $BACKEND_PID 2>/dev/null || true
-    exit 0
+    for pid in "$frontend_pid" "$backend_pid"; do
+        if [ -n "$pid" ]; then
+            kill -TERM "$pid" 2>/dev/null || true
+        fi
+    done
+    for pid in "$frontend_pid" "$backend_pid"; do
+        if [ -n "$pid" ]; then
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
 }
-trap cleanup SIGINT SIGTERM EXIT
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# Đợi Backend phản hồi sẵn sàng
-echo "[i] Đang kiểm tra kết nối Backend..."
-READY=0
-for i in {1..30}; do
-    if curl -s -f http://127.0.0.1:8000/health >/dev/null 2>&1; then
-        echo "[✓] Backend đã phản hồi sẵn sàng (http://127.0.0.1:8000/health)!"
-        READY=1
-        break
-    fi
-    sleep 0.5
+echo "Đang khởi chạy FastAPI tại http://127.0.0.1:$backend_port"
+"$python_bin" -m uvicorn backend.app.main:app --reload --reload-dir backend --host 127.0.0.1 --port "$backend_port" &
+backend_pid=$!
+
+echo "Đang khởi chạy Next.js tại http://localhost:$frontend_port"
+(
+    cd frontend
+    export AI_SALE_BACKEND_UPSTREAM="http://127.0.0.1:$backend_port"
+    # Use Webpack in development to avoid Turbopack CSS hot-update failures.
+    exec node node_modules/next/dist/bin/next dev --webpack --hostname 127.0.0.1 --port "$frontend_port"
+) &
+frontend_pid=$!
+
+while kill -0 "$backend_pid" 2>/dev/null && kill -0 "$frontend_pid" 2>/dev/null; do
+    sleep 1
 done
-if [ $READY -eq 0 ]; then
-    echo "[!] Chú ý: Backend đang khởi tạo nền..."
+
+if kill -0 "$backend_pid" 2>/dev/null; then
+    service=Next.js
+    stopped_pid="$frontend_pid"
+    frontend_pid=
+else
+    service=FastAPI
+    stopped_pid="$backend_pid"
+    backend_pid=
 fi
-
-# 5. Khởi chạy Frontend Vite trên port 3000
-echo "[i] Đang khởi chạy Frontend Vite..."
-cd frontend
-if [ ! -d "node_modules" ]; then
-    echo "[i] Cài đặt dependencies frontend..."
-    npm install
-fi
-
-echo "=========================================================="
-echo "  ✅ HỆ THỐNG ĐÃ SẴN SÀNG!"
-echo "  🌐 Ứng dụng:  http://localhost:3000"
-echo "  ⚙️  Backend:   http://127.0.0.1:8000"
-echo "  Tài khoản đăng nhập tự động:"
-echo "    - Tư vấn viên: advisor.demo / DemoAdvisor123!"
-echo "    - Quản lý:     manager.demo / DemoManager123!"
-echo "=========================================================="
-
-(sleep 2 && which open >/dev/null && open http://localhost:3000 2>/dev/null) &
-
-npm run dev -- --port 3000
+status=0
+wait "$stopped_pid" || status=$?
+echo "$service đã dừng. Đang tắt tiến trình còn lại do script khởi chạy." >&2
+exit "$status"

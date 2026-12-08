@@ -3,10 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import AdvisorFactualClaim, RoleplayState
-from src.integrations.practice_knowledge import RetrievalKnowledgeEvidenceProvider
-from src.knowledge.schemas import ChunkMetadata, KnowledgeChunk
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import AdvisorFactualClaim, RoleplayState
+from backend.app.integrations.practice_knowledge import RetrievalKnowledgeEvidenceProvider
+from backend.app.knowledge.schemas import ChunkMetadata, KnowledgeChunk
 
 SCENARIOS = Path("data/scenarios/scenarios.json")
 

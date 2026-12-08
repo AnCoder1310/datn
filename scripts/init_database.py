@@ -16,9 +16,9 @@ sys.path.insert(0, os.path.abspath(os.path.dirname(os.path.dirname(__file__))))
 
 from sqlalchemy import inspect, text
 
-from src.config import get_settings
-from src.integrations.copilot_sessions import SQLCopilotSessionsRepository
-from src.knowledge.pgvector_store import PgVectorStore
+from backend.app.config import get_settings
+from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository
+from backend.app.knowledge.pgvector_store import PgVectorStore
 
 
 def main():

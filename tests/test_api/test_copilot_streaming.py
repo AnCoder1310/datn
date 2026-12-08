@@ -4,13 +4,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.agents.copilot.runtime import CopilotAdmission
-from src.agents.copilot.state import Citation, CopilotResponse
-from src.api.copilot import current_copilot_user
-from src.config import get_settings
-from src.integrations.copilot_sessions import SQLCopilotSessionsRepository
-from src.knowledge.index_readiness import load_snapshot
-from src.main import app
+from backend.app.agents.copilot.runtime import CopilotAdmission
+from backend.app.agents.copilot.state import Citation, CopilotResponse
+from backend.app.api.copilot import current_copilot_user
+from backend.app.config import get_settings
+from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository
+from backend.app.knowledge.index_readiness import load_snapshot
+from backend.app.main import app
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ async def test_stream_returns_sse_events(client, sessions, owner, monkeypatch):
             )
         }
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", mock_graph)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", mock_graph)
 
     resp = await client.post(
         "/api/v1/copilot/query/stream",
@@ -79,7 +79,7 @@ async def test_stream_returns_sse_events(client, sessions, owner, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_stream_logs_dependency_stage_without_private_provider_details(client, sessions, owner, monkeypatch, caplog):
-    from src.agents.copilot.runtime import CopilotDependencyError
+    from backend.app.agents.copilot.runtime import CopilotDependencyError
 
     async def unavailable(state, **kwargs):
         state["runtime"].events.append({
@@ -88,7 +88,7 @@ async def test_stream_logs_dependency_stage_without_private_provider_details(cli
         })
         raise CopilotDependencyError("analyze_and_route unavailable") from TimeoutError("private provider detail")
 
-    monkeypatch.setattr("src.api.copilot.copilot_agent.ainvoke", unavailable)
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", unavailable)
     response = await client.post("/api/v1/copilot/query/stream", json={"query": "VF 5 Plus?"})
     assert response.status_code == 200  # The stream has started before the worker fails.
     assert "event: error" in response.text and "event: final" not in response.text

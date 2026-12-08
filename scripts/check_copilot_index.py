@@ -10,10 +10,10 @@ from pathlib import Path
 
 import psycopg
 
-from src.config import get_settings
-from src.knowledge.index_readiness import IndexNotReadyError, load_snapshot, verify_index
-from src.knowledge.pgvector_store import PgVectorStore
-from src.knowledge.vector_store import ChromaVectorStore
+from backend.app.config import get_settings
+from backend.app.knowledge.index_readiness import IndexNotReadyError, load_snapshot, verify_index
+from backend.app.knowledge.pgvector_store import PgVectorStore
+from backend.app.knowledge.vector_store import ChromaVectorStore
 
 
 def check(store, settings):

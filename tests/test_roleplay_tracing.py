@@ -12,9 +12,9 @@ from langsmith import tracing_context
 from langsmith.run_helpers import get_tracing_context
 from pydantic import SecretStr, ValidationError
 
-from src import roleplay_tracing as tracing
-from src.observability import TelemetryService, redact
-from src.services.practice import PracticeEvaluationUnavailableError
+from backend.app import roleplay_tracing as tracing
+from backend.app.observability import TelemetryService, redact
+from backend.app.services.practice import PracticeEvaluationUnavailableError
 from tests.test_roleplay.test_practice_service import build_lifecycle_service, build_service
 
 
@@ -87,7 +87,7 @@ def test_missing_or_placeholder_key_disables_with_warning(recorder, caplog, key)
     config = settings()
     config.roleplay_langsmith_tracing = True
     config.roleplay_langsmith_api_key = SecretStr(key)
-    with caplog.at_level(logging.WARNING, logger="src.roleplay_tracing"):
+    with caplog.at_level(logging.WARNING, logger="backend.app.roleplay_tracing"):
         service = tracing.RoleplayTracing(config)
     assert service.client is None
     assert "missing or placeholder" in caplog.text

@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from src.agents.roleplay.customer_agent import CustomerModelOutput
-from src.agents.roleplay.evaluator import EvaluationDraft, FactualFindingsDraft
-from src.agents.roleplay.turn_analyzer import TurnAnalysis
-from src.config import Settings
-from src.integrations.practice_runtime import build_practice_service
-from src.knowledge.schemas import ChunkMetadata, KnowledgeChunk
+from backend.app.agents.roleplay.customer_agent import CustomerModelOutput
+from backend.app.agents.roleplay.evaluator import EvaluationDraft, FactualFindingsDraft
+from backend.app.agents.roleplay.turn_analyzer import TurnAnalysis
+from backend.app.config import Settings
+from backend.app.integrations.practice_runtime import build_practice_service
+from backend.app.knowledge.schemas import ChunkMetadata, KnowledgeChunk
 
 
 class SchemaQueueRunnable:
@@ -165,7 +165,7 @@ async def test_composed_service_runs_practice_through_draft_evaluation(tmp_path:
 
 
 def test_default_judge_factory_uses_configured_provider_model(monkeypatch, tmp_path):
-    from src.integrations import practice_runtime
+    from backend.app.integrations import practice_runtime
 
     calls = []
     judge = SchemaQueueModel()
@@ -209,9 +209,9 @@ def test_practice_judge_environment_settings(monkeypatch):
 
 
 def test_startup_warns_for_each_unresolved_policy_without_network(monkeypatch, tmp_path, caplog):
-    from src.agents.roleplay.scenario_loader import ScenarioRepository
-    from src.integrations import practice_runtime
-    from src.integrations.practice_policy import OfflinePolicyRetriever
+    from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+    from backend.app.integrations import practice_runtime
+    from backend.app.integrations.practice_policy import OfflinePolicyRetriever
 
     class EmptyCorpus(OfflinePolicyRetriever):
         def __init__(self, paths):

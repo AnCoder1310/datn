@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.agents.copilot.summarizer import (
+from backend.app.agents.copilot.summarizer import (
     format_summary_for_context,
     maybe_trigger_background_summarization,
     summarize_dialogue_turns,
@@ -41,7 +41,7 @@ async def test_summarize_dialogue_turns_parses_json():
       "pending_concerns": "Trạm sạc chung cư"
     }
     ```"""
-    with patch("src.agents.copilot.summarizer.get_llm") as mock_get_llm:
+    with patch("backend.app.agents.copilot.summarizer.get_llm") as mock_get_llm:
         mock_llm = MagicMock()
         mock_llm.ainvoke = AsyncMock(return_value=mock_resp)
         mock_get_llm.return_value = mock_llm
@@ -71,7 +71,7 @@ def test_maybe_trigger_background_summarization_threshold():
 
 def test_save_memory_summary_prevents_version_and_watermark_regression(tmp_path):
     """Verify Đợt 4: conditional update with expected_version rejects stale/regressive summary writes."""
-    from src.integrations.copilot_sessions import SQLCopilotSessionsRepository
+    from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository
 
     db_url = f"sqlite:///{tmp_path}/sessions.db"
     repo = SQLCopilotSessionsRepository(db_url)
@@ -116,8 +116,8 @@ def test_save_memory_summary_prevents_version_and_watermark_regression(tmp_path)
 
 def test_planner_accepts_model_from_memory_summary():
     """Verify Đợt 4: model present only in memory_summary is accepted by planner validation."""
-    from src.agents.copilot.nodes import planning
-    from src.agents.copilot.state import GuardDecision, IntakeDecision, PlannedSearch, Requirement, SearchPlan
+    from backend.app.agents.copilot.nodes import planning
+    from backend.app.agents.copilot.state import GuardDecision, IntakeDecision, PlannedSearch, Requirement, SearchPlan
 
     req = Requirement(requirement_id="R1", description="Giá xe VF 6", kind="fact")
     decision = IntakeDecision(

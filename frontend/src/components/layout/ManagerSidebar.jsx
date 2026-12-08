@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ClipboardList, History, LayoutDashboard, MapPin, Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
+import { ClipboardList, History, LayoutDashboard, LibraryBig, MapPin, Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
 import { AccountMenu } from './AccountMenu';
 import './managerShell.css';
 
@@ -14,7 +14,10 @@ const groups = [
     { id: 'reports', label: 'Lịch sử luyện tập', icon: History },
     { id: 'scenarios', label: 'Kịch bản AI', icon: Sparkles },
   ] },
-  { name: 'Hệ thống', items: [{ id: 'audit', label: 'Kiểm toán', icon: ShieldCheck }] },
+  { name: 'Hệ thống', items: [
+    { id: 'knowledge', label: 'Kho tri thức', icon: LibraryBig },
+    { id: 'audit', label: 'Kiểm toán', icon: ShieldCheck },
+  ] },
 ];
 
 function ManagerNavigation({ activeTab, onSelect, pendingCount, collapsed = false }) {

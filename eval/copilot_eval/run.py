@@ -31,7 +31,7 @@ from eval.runner import (
 
 
 async def execute(args: Any) -> tuple[str, str, int]:
-    from src.config import get_settings
+    from backend.app.config import get_settings
 
     if getattr(args, "selection_strategy", None):
         get_settings().copilot_evidence_selection_strategy = args.selection_strategy
@@ -44,10 +44,10 @@ async def execute(args: Any) -> tuple[str, str, int]:
     if args.repeat < 1:
         raise ValueError("--repeat must be positive")
 
-    from src.knowledge.retrieval_service import get_retrieval_service
+    from backend.app.knowledge.retrieval_service import get_retrieval_service
 
     retriever = get_retrieval_service()
-    from src.knowledge.index_readiness import check_copilot_index, embedding_identity
+    from backend.app.knowledge.index_readiness import check_copilot_index, embedding_identity
 
     snapshot = check_copilot_index()
     index_config = {
@@ -59,11 +59,11 @@ async def execute(args: Any) -> tuple[str, str, int]:
         "model_name": get_settings().model_name,
     }
 
-    from src.agents.copilot.graph import copilot_agent
+    from backend.app.agents.copilot.graph import copilot_agent
 
     async def observe(case: dict[str, Any]) -> dict[str, Any]:
         started = time.perf_counter()
-        from src.agents.copilot.runtime import RuntimeBudget
+        from backend.app.agents.copilot.runtime import RuntimeBudget
 
         budget = RuntimeBudget.create(get_settings())
         try:
@@ -184,7 +184,7 @@ async def execute(args: Any) -> tuple[str, str, int]:
     results = [result for group in groups for result in group]
     config = {
         **index_config,
-        "graph": "src.agents.copilot.graph.copilot_agent",
+        "graph": "backend.app.agents.copilot.graph.copilot_agent",
         "context_chunks": 8,
         "repeat": args.repeat,
         "selection_strategy": get_settings().copilot_evidence_selection_strategy,

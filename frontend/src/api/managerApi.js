@@ -1,12 +1,56 @@
 import { request } from "./client";
 
+const availability = id => `/sales-copilot/manager/advisors/${encodeURIComponent(id)}/availability`;
+
 export const managerApi = {
+  getKnowledgeIndex: () => request('/copilot/admin/knowledge', { timeout: 30000 }),
+  getKnowledgeDocument: id => request(`/copilot/admin/knowledge/${encodeURIComponent(id)}`),
+  getKnowledgeProposals: () => request('/copilot/admin/knowledge-proposals'),
+  getKnowledgeProposal: id => request(`/copilot/admin/knowledge-proposals/${encodeURIComponent(id)}`),
+  saveKnowledgeProposal: (id, payload) => request(
+    '/copilot/admin/knowledge-proposals' + (id ? `/${encodeURIComponent(id)}` : ''),
+    { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) },
+  ),
+  reviewKnowledgeProposal: (id, payload) => request(`/copilot/admin/knowledge-proposals/${encodeURIComponent(id)}/review`, {
+    method: 'POST', body: JSON.stringify(payload),
+  }),
+  publishKnowledgeProposal: (id, revision) => request(`/copilot/admin/knowledge-proposals/${encodeURIComponent(id)}/publish`, {
+    method: 'POST', body: JSON.stringify({ revision }), timeout: 180000,
+  }),
+  getTrainingPlans: () => request('/manager/training-plans'),
+  saveTrainingPlan: (id, payload) => request(id ? `/manager/training-plans/${encodeURIComponent(id)}` : '/manager/training-plans', {
+    method: id ? 'PUT' : 'POST', body: JSON.stringify(payload),
+  }),
+  archiveTrainingPlan: id => request(`/manager/training-plans/${encodeURIComponent(id)}/archive`, { method: 'POST' }),
+  getShowroomManagers: () => request('/auth/showroom-managers'),
+  createShowroomManager: data => request('/auth/showroom-managers', {
+    method: 'POST', body: JSON.stringify(data),
+  }),
+  saveShowroomManagerScope: (id, showroomIds) => request(`/auth/showroom-managers/${encodeURIComponent(id)}/scope`, {
+    method: 'PUT', body: JSON.stringify({ showroom_ids: showroomIds }),
+  }),
+  scopedShowrooms: () => request('/sales-copilot/showroom-manager/showrooms'),
+  scopedCustomers: (id, { page, pageSize, search }) => request(
+    `/sales-copilot/showroom-manager/showrooms/${encodeURIComponent(id)}/customers?${
+      new URLSearchParams({ page, page_size: pageSize, q: search })}`,
+  ),
+  saveScopedCustomer: (id, data) => request(`/sales-copilot/showroom-manager/customers/${encodeURIComponent(id)}`, {
+    method: 'PATCH', body: JSON.stringify(data),
+  }),
+  createScopedCustomer: data => request('/sales-copilot/showroom-manager/customers', {
+    method: 'POST', body: JSON.stringify(data),
+  }),
+  setCustomerAccountActive(customerId, active) {
+    return request(`/sales-copilot/manager/customers/${encodeURIComponent(customerId)}/account-status`, {
+      method: 'PATCH', body: JSON.stringify({ active }),
+    });
+  },
   getShowrooms() {
     return request('/sales-copilot/manager/showrooms');
   },
   getCustomers({ page, pageSize, search, filters }) {
     const params = new URLSearchParams({ page: String(page), page_size: String(pageSize), q: search });
-    for (const key of ['showroom_id', 'advisor_id']) {
+    for (const key of ['showroom_id', 'advisor_id', 'profile_source']) {
       if (filters[key]) params.set(key, filters[key]);
     }
     return request(`/sales-copilot/manager/customers?${params}`);
@@ -77,6 +121,28 @@ export const managerApi = {
   renameAdvisor(advisorId, displayName) {
     return request(`/auth/advisors/${encodeURIComponent(advisorId)}`, {
       method: 'PATCH', body: JSON.stringify({ display_name: displayName }),
+    });
+  },
+
+  getAdvisorAccounts() {
+    return request('/auth/advisors');
+  },
+
+  setAdvisorActive(id, active) {
+    return request(`/auth/advisors/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH', body: JSON.stringify({ active }),
+    });
+  },
+
+  getAvailability(id) {
+    return request(availability(id));
+  },
+
+  saveAvailability(id, type, itemId, values) {
+    const path = `${availability(id)}/${type}`;
+    return request(itemId ? `${path}/${encodeURIComponent(itemId)}` : path, {
+      method: values ? (itemId ? 'PUT' : 'POST') : 'DELETE',
+      ...(values && { body: JSON.stringify(values) }),
     });
   },
 

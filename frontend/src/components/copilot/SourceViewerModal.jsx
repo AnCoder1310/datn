@@ -25,7 +25,7 @@ function SourceViewer({ onClose, citation, onOpenDocument }) {
     let isMounted = true;
 
     copilotApi
-      .getSource(citation.document_id, citation.chunk_id)
+      .getSource(citation.document_id, citation.chunk_id, citation.effective_to)
       .then((data) => {
         if (isMounted) {
           setDocData(data);
@@ -42,7 +42,7 @@ function SourceViewer({ onClose, citation, onOpenDocument }) {
     return () => {
       isMounted = false;
     };
-  }, [docKey, citation?.document_id, citation?.chunk_id]);
+  }, [docKey, citation?.document_id, citation?.chunk_id, citation?.effective_to]);
 
   useEffect(() => {
     function handleKeyDown(event) {

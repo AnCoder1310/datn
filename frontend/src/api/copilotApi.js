@@ -45,9 +45,11 @@ export const copilotApi = {
     return request(`/copilot/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
   },
 
-  async getSource(documentId, chunkId = null) {
-    const query = chunkId ? `?chunk_id=${encodeURIComponent(chunkId)}` : '';
-    return request(`/copilot/sources/${encodeURIComponent(documentId)}${query}`, {
+  async getSource(documentId, chunkId = null, effectiveTo = null) {
+    const params = new URLSearchParams();
+    if (chunkId) params.set('chunk_id', chunkId);
+    if (effectiveTo) params.set('effective_to', effectiveTo);
+    return request(`/copilot/sources/${encodeURIComponent(documentId)}${params.size ? `?${params}` : ''}`, {
       method: 'GET',
     });
   },

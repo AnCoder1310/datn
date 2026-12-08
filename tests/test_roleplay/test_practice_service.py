@@ -4,19 +4,19 @@ from pathlib import Path
 
 import pytest
 
-from src.agents.roleplay.customer_agent import CustomerAgent
-from src.agents.roleplay.evaluator import EvaluationError
-from src.agents.roleplay.graph import RoleplayGraph, RoleplaySessionConflictError
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import EvaluationStatus, RoleplayState, TerminationStatus
-from src.agents.roleplay.turn_analyzer import TurnAnalyzer
-from src.models.evaluation import (
+from backend.app.agents.roleplay.customer_agent import CustomerAgent
+from backend.app.agents.roleplay.evaluator import EvaluationError
+from backend.app.agents.roleplay.graph import RoleplayGraph, RoleplaySessionConflictError
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import EvaluationStatus, RoleplayState, TerminationStatus
+from backend.app.agents.roleplay.turn_analyzer import TurnAnalyzer
+from backend.app.models.evaluation import (
     CriterionEvaluation,
     CriterionStatus,
     CriterionType,
     SessionEvaluationResult,
 )
-from src.services.practice import PracticeEvaluationUnavailableError, PracticeService, _evaluation_error_code
+from backend.app.services.practice import PracticeEvaluationUnavailableError, PracticeService, _evaluation_error_code
 
 SCENARIOS = Path("data/scenarios/scenarios.json")
 

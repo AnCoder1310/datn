@@ -7,9 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.agents.copilot.graph import copilot_agent
-from src.agents.copilot.nodes import planning, retrieval
-from src.config import get_settings
+from backend.app.agents.copilot.graph import copilot_agent
+from backend.app.agents.copilot.nodes import planning, retrieval
+from backend.app.config import get_settings
 
 
 async def snapshot(_):

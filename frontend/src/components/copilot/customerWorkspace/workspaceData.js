@@ -1,4 +1,4 @@
-import { customerIntelligence } from './customerIntelligence.js';
+import { customerConcernItems, customerIntelligence } from './customerIntelligence.js';
 
 const stageLabels = {
   new: ['Mới liên hệ', 'gray'],
@@ -133,7 +133,7 @@ export function toWorkspaceCustomer(item, detail, savedDraft, index = 0, now = D
   const profile = detail?.profile || {};
   const rawName = detail?.customer_name || item.customer_name || 'Khách hàng';
   const name = String(rawName).replace(/^\[Mẫu\]\s*/i, '').trim();
-  const models = Array.isArray(profile.interested_models) ? profile.interested_models : item.interested_models || [];
+  const models = profile.interested_models?.length ? profile.interested_models : item.interested_models || [];
   const model = models.join(', ') || item.model || '';
   const stageId = detail?.lead_status?.stage || item.lead_stage || item.stage || 'new';
   const [stage = 'Mới liên hệ', tone = 'gray'] = stageLabels[stageId] || [];
@@ -143,6 +143,20 @@ export function toWorkspaceCustomer(item, detail, savedDraft, index = 0, now = D
   // Before thread history is loaded, unconfirmed messages are unverified.
   const validSources = new Set(messages.map((message) => message.id));
   const sourceAllowed = (id) => id && (detail?.message_total !== undefined || validSources.has(id));
+  const intelligence = customerIntelligence(detail?.memory, profile, sourceAllowed);
+  const concerns = customerConcernItems(intelligence,
+    [...(profile.objections_and_concerns || []), ...(item.objections || [])],
+    [...(profile.unresolved_questions || []), ...(detail?.memory?.pending_items || [])]);
+  const mentionedModels = new Map();
+  if (!model) {
+    for (const message of [...messages].reverse()) {
+      if (message.role !== 'customer') continue;
+      for (const match of message.content.matchAll(/\bVF[\s-]*([356789]|Wild)\b/gi)) {
+        const modelName = `VF ${match[1].toLowerCase() === 'wild' ? 'Wild' : match[1]}`;
+        if (!mentionedModels.has(modelName)) mentionedModels.set(modelName, message.id);
+      }
+    }
+  }
   const updatedAt = detail?.last_analyzed_at || detail?.memory?.updated_at || item.last_analyzed_at;
   const primaryModel = models[0]?.match(/VF\s*([3-9]|Wild)/i)?.[1] || item.model?.match(/VF\s*([3-9]|Wild)/i)?.[1] || '';
   const tasks = (detail?.tasks || []).filter((task) => task.status !== 'cancelled').map(toWorkspaceTask);
@@ -235,7 +249,8 @@ export function toWorkspaceCustomer(item, detail, savedDraft, index = 0, now = D
     time: displayTime(updatedAt), lastMessageTime: displayTime(lastMessageAt), lastMessageRole,
     messages, messageTotal: detail?.message_total ?? item.message_total ?? messages.length, nextBeforeSeq: detail?.next_before_seq, tasks, profile, analysisVersion: detail?.analysis_version ?? item.analysis_version ?? 0,
     summary: detail?.memory?.quick_summary || '', draft: savedDraft?.text || '',
-    intelligence: customerIntelligence(detail?.memory, profile, sourceAllowed),
+    intelligence,
+    mentionedModels: [...mentionedModels].map(([name, sourceMessageId]) => ({ name, sourceMessageId })),
     usage: profile.usage_purpose || 'Chưa rõ nhu cầu', updatedAt, pendingAnalysis,
     requiresReanalysis: Boolean(detail?.requires_reanalysis ?? item.requires_reanalysis),
     pendingItems: detail?.memory?.pending_items || [], promises: detail?.memory?.key_promises || [],
@@ -245,7 +260,7 @@ export function toWorkspaceCustomer(item, detail, savedDraft, index = 0, now = D
       resolvedIssues: events.filter((event) => event.type === 'resolved' && event.sourceMessageId),
       openQuestions: [...new Set([...(detail?.memory?.pending_items || []), ...(profile.unresolved_questions || [])])],
     },
-    concerns: profile.objections_and_concerns || item.objections || [],
+    concerns: concerns.map(concern => concern.text), concernItems: concerns,
     chargingCondition: chargingConditionLabel,
     purchaseTimeline: profile.purchase_timeline || item.purchase_timeline || 'Chưa xác định',
     competitorModels: profile.competitor_models || item.competitor_models || [],

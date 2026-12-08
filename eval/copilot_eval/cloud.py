@@ -9,8 +9,8 @@ from urllib3.util.retry import Retry
 
 from eval.copilot_eval.config import case_path, writable
 from eval.copilot_eval.experiment import save
-from src import observability as obs
-from src.config import get_settings
+from backend.app import observability as obs
+from backend.app.config import get_settings
 
 NODE_NAMES = {
     "analyze_and_route",

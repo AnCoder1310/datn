@@ -5,7 +5,7 @@
     "difficulty": "Medium",
     "sales_channel": "Fanpage",
     "training_objective": "Khai thác nhu cầu chạy dịch vụ, trao đổi chi phí sử dụng một cách trung thực và chốt bước kiểm chứng phù hợp.",
-    "scenario_version": "2.5",
+    "scenario_version": "2.6",
     "policy_expectations": [
       {
         "policy_id": "vtlx2",
@@ -65,12 +65,13 @@
     },
     "buyer_intent": "Cân nhắc mua VF 5 Plus kèm pin để chạy dịch vụ, muốn biết tiền sạc, trả góp và thời gian dừng sạc ảnh hưởng thu nhập ra sao",
     "customer_goals": "So chi phí sử dụng theo quãng đường thực tế với Vios, kiểm tra điều kiện sạc cho xe biển vàng và chọn bước xác minh trước khi đổi xe",
-    "visible_context": "Khách nhắn tin qua Fanpage hỏi: 'VF 5 Plus lăn bánh bao nhiêu em? Anh đang chạy Vios dịch vụ tính đổi sang xe điện mà sợ không ăn thua.'",
+    "visible_context": "Khách nhắn Fanpage showroom VinFast Hà Tĩnh hỏi: 'VF 5 Plus lăn bánh bao nhiêu em? Anh đang chạy Vios dịch vụ tính đổi sang xe điện mà sợ không ăn thua.'",
     "hidden_facts": {
       "budget": "Có sẵn khoảng 300 triệu để trả trước, cân nhắc vay phần còn lại",
+      "loan_term": "Chưa chốt kỳ hạn vay, muốn tư vấn viên tính thử phương án 5 năm để xem tiền trả hằng tháng",
       "daily_distance": "Chạy trung bình 180 km/ngày (khoảng 5.000 km/tháng)",
       "fuel_cost_month": "Theo ghi chép chi tiêu ba tháng gần đây, tiền xăng Vios khoảng 8,5 triệu đồng mỗi tháng; đây là dữ kiện giả lập của khách, không phải thông số Toyota",
-      "registration_location": "Anh dự định đăng ký xe tại Hà Nội và chạy biển vàng",
+      "registration_location": "Anh dự định đăng ký xe tại Hà Tĩnh và chạy biển vàng",
       "work_schedule": "Anh thường chạy từ sáng sớm, nghỉ ngắn khoảng 12 giờ 30 đến 14 giờ rồi tiếp tục chạy tới tối; sợ phải chờ trụ sạc lúc đang có cuốc",
       "real_concern": "Sợ tiền sạc, khoản trả góp và thời gian dừng sạc làm giảm thu nhập ròng so với chiếc Vios đang dùng"
     },
@@ -88,6 +89,12 @@
         "revealed_statement": "Anh có khoảng 300 triệu để trả trước. Nếu đổi xe thì phần còn lại chắc vẫn phải vay, nhưng anh muốn xem chi phí chạy hằng tháng có hợp lý không đã."
       },
       {
+        "fact_key": "loan_term",
+        "trigger_intent": "ask_loan_term",
+        "trigger_keywords": ["vay trong bao lâu", "vay mấy năm", "kỳ hạn vay", "thời hạn vay", "góp trong bao lâu"],
+        "revealed_statement": "Anh chưa chốt kỳ hạn. Em tính thử phương án 5 năm trước cho anh xem mỗi tháng phải trả bao nhiêu nhé."
+      },
+      {
         "fact_key": "fuel_cost_month",
         "trigger_intent": "ask_actual_fuel_spend",
         "trigger_keywords": ["tiền xăng", "chi phí xăng", "đổ xăng mỗi tháng", "hóa đơn xăng"],
@@ -96,8 +103,8 @@
       {
         "fact_key": "registration_location",
         "trigger_intent": "ask_registration_location_and_plate",
-        "trigger_keywords": ["đăng ký xe ở đâu", "tỉnh thành", "biển vàng", "biển số"],
-        "revealed_statement": "Anh định đăng ký xe ở Hà Nội và chạy biển vàng để chở khách."
+        "trigger_keywords": ["đăng ký xe ở đâu", "đăng ký tại tỉnh nào", "dùng biển vàng hay biển trắng", "đứng tên đăng ký ở đâu"],
+        "revealed_statement": "Anh định đăng ký xe ở Hà Tĩnh và chạy biển vàng để chở khách."
       },
       {
         "fact_key": "work_schedule",

@@ -1,4 +1,4 @@
-from src.services.appointment_intent import customer_appointment_proposal
+from backend.app.services.appointment_intent import customer_appointment_proposal
 
 
 def propose(quote, **fields):

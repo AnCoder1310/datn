@@ -129,7 +129,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
 # Chạy ứng dụng với uvicorn
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
 Giải thích chi tiết từng phần:
@@ -676,7 +676,7 @@ Trên LangSmith dashboard, bạn sẽ thấy:
 Health check endpoint là URL mà monitoring tools gọi định kỳ để kiểm tra ứng dụng còn sống và hoạt động đúng:
 
 ```python
-# src/api/health.py
+# backend/app/api/health.py
 from fastapi import APIRouter, Depends
 from datetime import datetime, timezone
 import logging

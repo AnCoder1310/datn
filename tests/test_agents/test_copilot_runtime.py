@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.agents.copilot import runtime
+from backend.app.agents.copilot import runtime
 
 
 def test_budget_reserves_generation_and_counts_every_attempt():

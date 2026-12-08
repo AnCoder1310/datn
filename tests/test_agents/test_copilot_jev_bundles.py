@@ -7,15 +7,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.agents.copilot import jev
-from src.agents.copilot.context import format_selected_context
-from src.agents.copilot.nodes import evidence
-from src.agents.copilot.runtime import CopilotDependencyError, RuntimeBudget
-from src.agents.copilot.tools import _make_hit
-from src.config import get_settings
-from src.knowledge.index_readiness import load_snapshot
-from src.knowledge.schemas import ChunkMetadata, KnowledgeChunk
-from src.knowledge.source_context import source_context_chunks
+from backend.app.agents.copilot import jev
+from backend.app.agents.copilot.context import format_selected_context
+from backend.app.agents.copilot.nodes import evidence
+from backend.app.agents.copilot.runtime import CopilotDependencyError, RuntimeBudget
+from backend.app.agents.copilot.tools import _make_hit
+from backend.app.config import get_settings
+from backend.app.knowledge.index_readiness import load_snapshot
+from backend.app.knowledge.schemas import ChunkMetadata, KnowledgeChunk
+from backend.app.knowledge.source_context import source_context_chunks
 from tests.test_agents.test_copilot_jev import hit, mock_provider, response, state
 
 

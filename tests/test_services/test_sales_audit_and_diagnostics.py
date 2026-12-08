@@ -4,27 +4,27 @@ from datetime import UTC, datetime
 
 import pytest
 
-from src.agents.roleplay.contracts import ScenarioContract
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import RoleplayMessage, TerminationStatus
-from src.integrations.audit_repository import SQLSalesAuditRepository
-from src.models.evaluation import (
+from backend.app.agents.roleplay.contracts import ScenarioContract
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import RoleplayMessage, TerminationStatus
+from backend.app.integrations.audit_repository import SQLSalesAuditRepository
+from backend.app.models.evaluation import (
     CriterionEvaluation,
     CriterionStatus,
     CriterionType,
     SessionEvaluationResult,
     TranscriptEvidence,
 )
-from src.services.audit_service import SalesAuditService
-from src.services.deal_diagnostic import (
+from backend.app.services.audit_service import SalesAuditService
+from backend.app.services.deal_diagnostic import (
     DealDiagnosticResult,
     DealDiagnosticService,
     RootCauseCategory,
     RootCauseSeverity,
 )
-from src.services.practice import PracticeSessionView
-from src.services.practice_records import AttemptSummary
-from src.services.scenario_generator import ScenarioGeneratorService
+from backend.app.services.practice import PracticeSessionView
+from backend.app.services.practice_records import AttemptSummary
+from backend.app.services.scenario_generator import ScenarioGeneratorService
 
 
 def _build_evaluation(session_id: str, scenario_id: str, scores: dict[CriterionType, int]) -> SessionEvaluationResult:
@@ -126,6 +126,43 @@ async def test_scenario_generator_service():
     summary = repo.register(vf3_scenario, persist=False)
     assert summary.scenario_id == vf3_scenario.scenario_id
     assert repo.get(vf3_scenario.scenario_id).scenario_id == vf3_scenario.scenario_id
+
+
+@pytest.mark.parametrize(
+    ("prompt", "amount"),
+    [
+        ("Chị Quế Anh muốn mua trả góp xe VF3 hiện tại tài chính đang có 10 nghìn VND", "10 nghìn VND"),
+        ("Chị Quế Anh đang quan tâm đến VF3 và có 10 ngàn trả góp", "10 ngàn đồng"),
+        ("Khách muốn mua VF3, ngân sách 10.000 đồng", "10.000 đồng"),
+        ("Khách muốn mua VF3, ngân sách 250–300 triệu", "250–300 triệu"),
+    ],
+)
+def test_generated_scenarios_keep_the_requested_budget(prompt, amount):
+    generator = ScenarioGeneratorService()
+    generated = generator._build_contract_from_parsed(
+        {
+            "hidden_facts": {"customer_budget": "Có 500 triệu"},
+            "disclosure_rules": [{"fact_key": "customer_budget", "revealed_statement": "Có 500 triệu"}],
+        },
+        "Medium",
+        prompt,
+    )
+    for scenario in (generator.generate_offline_template(prompt), generated):
+        assert amount in scenario.hidden_facts["budget"]
+        assert "500 triệu" not in scenario.model_dump_json()
+        (rule,) = [rule for rule in scenario.disclosure_rules if rule.fact_key == "budget"]
+        assert amount in rule.revealed_statement
+        assert "trả góp" in rule.trigger_keywords
+
+
+def test_generated_scenario_discards_conflicting_financial_amounts():
+    scenario = ScenarioGeneratorService()._build_contract_from_parsed(
+        {"visible_context": "Khách đã chuẩn bị 250 - 300 triệu để nhận xe."},
+        "Medium",
+        "Chị Quế muốn mua trả góp VF3, tài chính 10 ngàn",
+    )
+    assert "250 - 300 triệu" not in scenario.model_dump_json()
+    assert "10 ngàn đồng" in scenario.hidden_facts["budget"]
 
 
 @pytest.mark.asyncio
@@ -236,7 +273,7 @@ async def test_deal_diagnostic_won_deal():
 
 @pytest.mark.asyncio
 async def test_audit_pagination_and_local_midnight_use_the_same_filters(tmp_path, monkeypatch):
-    import src.integrations.audit_repository as audit_module
+    import backend.app.integrations.audit_repository as audit_module
 
     class FixedDatetime(datetime):
         current = datetime(2026, 11, 25, 16, 59, tzinfo=UTC)
@@ -266,8 +303,8 @@ async def test_audit_pagination_and_local_midnight_use_the_same_filters(tmp_path
 
 
 def test_custom_scenario_write_failure_preserves_file_and_memory(tmp_path, monkeypatch):
-    from src.agents.roleplay import scenario_loader
-    from src.agents.roleplay.scenario_loader import ScenarioDatasetError, ScenarioNotFoundError
+    from backend.app.agents.roleplay import scenario_loader
+    from backend.app.agents.roleplay.scenario_loader import ScenarioDatasetError, ScenarioNotFoundError
 
     path = tmp_path / "custom.json"
     repo = ScenarioRepository(custom_dataset_path=path)

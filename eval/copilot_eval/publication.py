@@ -1,8 +1,8 @@
 """Validate that the logged publication belongs to its checked snapshot."""
 
-from src.agents.copilot.context import evidence_fingerprints
-from src.agents.copilot.state import GeneratedAnswer, Requirement, StructuredGroundingReview
-from src.agents.copilot.validation.structured import render_answer, verified_answer
+from backend.app.agents.copilot.context import evidence_fingerprints
+from backend.app.agents.copilot.state import GeneratedAnswer, Requirement, StructuredGroundingReview
+from backend.app.agents.copilot.validation.structured import render_answer, verified_answer
 
 
 def publication_matches(state, row):

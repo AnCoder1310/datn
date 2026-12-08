@@ -4,16 +4,16 @@ import httpx
 import pytest
 from fastapi import FastAPI, Header, HTTPException
 
-from src.agents.roleplay.state import RoleplayMessage
-from src.api.practice_errors import PracticeAPIError, practice_exception_handler
-from src.api.recorded_practice import create_recorded_practice_routers
-from src.config import Settings
-from src.integrations.practice_records import SQLPracticeRecordsRepository
-from src.integrations.voice_usage import SQLVoiceUsageRepository
-from src.models.auth import AuthenticatedUser
-from src.services.practice import PracticeSessionView
-from src.services.recorded_practice import RecordedPracticeService
-from src.services.voice import Transcription, VoiceProviderError, VoiceProviderUnavailableError, VoiceService
+from backend.app.agents.roleplay.state import RoleplayMessage
+from backend.app.api.practice_errors import PracticeAPIError, practice_exception_handler
+from backend.app.api.recorded_practice import create_recorded_practice_routers
+from backend.app.config import Settings
+from backend.app.integrations.practice_records import SQLPracticeRecordsRepository
+from backend.app.integrations.voice_usage import SQLVoiceUsageRepository
+from backend.app.models.auth import AuthenticatedUser
+from backend.app.services.practice import PracticeSessionView
+from backend.app.services.recorded_practice import RecordedPracticeService
+from backend.app.services.voice import Transcription, VoiceProviderError, VoiceProviderUnavailableError, VoiceService
 
 MANAGER_VOICE_USAGE_PATH = "/api/v1/manager/reviews/voice-session/voice/usage"
 
@@ -74,7 +74,7 @@ async def fake_identity(x_test_identity: str = Header(default="advisor-a:advisor
     return AuthenticatedUser(user_id=user_id, username=user_id, display_name=user_id, role=role)
 
 
-async def make_client(tmp_path, transcriber=None):
+async def make_client(tmp_path, transcriber=None, *, local_synthesizer=None):
     practice = PracticeStub()
     database_url = f"sqlite:///{tmp_path / 'voice.db'}"
     records = SQLPracticeRecordsRepository(database_url)
@@ -90,6 +90,7 @@ async def make_client(tmp_path, transcriber=None):
         ),
         transcriber=transcriber or TranscriberStub(),
         synthesizer=SynthesizerStub(),
+        local_synthesizer=local_synthesizer,
     )
     router, manager_router = create_recorded_practice_routers(service, fake_identity, voice)
     app = FastAPI()
@@ -135,6 +136,27 @@ async def test_voice_transcript_is_reviewed_then_uses_normal_message_flow(tmp_pa
         assert usage["tts_requests"] == 1
         assert usage["tts_characters"] == len("Anh cần xem VF 5.")
         assert usage["estimated_usd"] == pytest.approx(10 * 0.04 / 3600 + len("Anh cần xem VF 5.") * 16 / 1_000_000)
+
+
+@pytest.mark.asyncio
+async def test_replay_uses_local_speech_without_cloud_billing(tmp_path):
+    class LocalSynthesizerStub:
+        async def synthesize(self, text, gender):
+            assert text == "Chào em."
+            assert gender == "female"
+            return b"local-mp3"
+
+    client, _ = await make_client(tmp_path, local_synthesizer=LocalSynthesizerStub())
+    async with client:
+        speech = await client.post(
+            "/api/v1/practice/voice-session/voice/speech",
+            json={"message_id": "customer-1", "gender": "female"},
+        )
+        assert speech.status_code == 200
+        assert speech.headers["content-type"] == "audio/mpeg"
+        assert speech.content == b"local-mp3"
+        usage = await client.get(MANAGER_VOICE_USAGE_PATH, headers={"X-Test-Identity": "manager-a:manager"})
+        assert usage.json()["tts_requests"] == 0
 
 
 @pytest.mark.asyncio

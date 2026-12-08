@@ -14,8 +14,8 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import create_engine
-from src.config import get_settings
-from src.integrations.practice_persistence import normalize_database_url
+from backend.app.config import get_settings
+from backend.app.integrations.practice_persistence import normalize_database_url
 
 
 def migrate(apply=False):

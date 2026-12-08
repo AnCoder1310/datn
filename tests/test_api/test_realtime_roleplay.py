@@ -8,19 +8,19 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from src.agents.roleplay.customer_agent import CustomerAgent
-from src.agents.roleplay.graph import RoleplayGraph
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.turn_analyzer import TurnAnalyzer
-from src.api.practice_errors import PracticeAPIError, practice_exception_handler
-from src.api.recorded_practice import create_recorded_practice_routers
-from src.config import get_settings
-from src.integrations.practice_persistence import SQLCheckpointRepository
-from src.integrations.practice_records import SQLPracticeRecordsRepository
-from src.services import realtime_roleplay
-from src.services.practice import PracticeService
-from src.services.realtime_roleplay import RealtimeRoleplayService, session_config
-from src.services.recorded_practice import RecordedPracticeService
+from backend.app.agents.roleplay.customer_agent import CustomerAgent
+from backend.app.agents.roleplay.graph import RoleplayGraph
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.turn_analyzer import TurnAnalyzer
+from backend.app.api.practice_errors import PracticeAPIError, practice_exception_handler
+from backend.app.api.recorded_practice import create_recorded_practice_routers
+from backend.app.config import get_settings
+from backend.app.integrations.practice_persistence import SQLCheckpointRepository
+from backend.app.integrations.practice_records import SQLPracticeRecordsRepository
+from backend.app.services import realtime_roleplay
+from backend.app.services.practice import PracticeService
+from backend.app.services.realtime_roleplay import RealtimeRoleplayService, session_config
+from backend.app.services.recorded_practice import RecordedPracticeService
 from tests.test_api.test_recorded_practice import ADVISOR_A, ADVISOR_B, MANAGER, SCENARIO, fake_identity
 from tests.test_roleplay.test_practice_service import EvidenceProvider, RecordingEvaluator
 

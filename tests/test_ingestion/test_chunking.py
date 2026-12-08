@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.agents.copilot.tools import BM25SearchEngine, _make_hit, build_evidence_context
-from src.knowledge.chunking import CHUNK_SIZE, chunk_document, chunk_embedding_text, chunking_identity
-from src.knowledge.embedding import KnowledgeEmbeddingService
-from src.knowledge.index_readiness import (
+from backend.app.agents.copilot.tools import BM25SearchEngine, _make_hit, build_evidence_context
+from backend.app.knowledge.chunking import CHUNK_SIZE, chunk_document, chunk_embedding_text, chunking_identity
+from backend.app.knowledge.embedding import KnowledgeEmbeddingService
+from backend.app.knowledge.index_readiness import (
     IndexNotReadyError,
     canonical_chunk,
     load_snapshot,
@@ -16,9 +16,9 @@ from src.knowledge.index_readiness import (
     verify_index,
     write_manifest,
 )
-from src.knowledge.ingestion import KnowledgeIngestionPipeline
-from src.knowledge.schemas import KnowledgeDocument
-from src.knowledge.vector_store import InMemoryVectorStore
+from backend.app.knowledge.ingestion import KnowledgeIngestionPipeline
+from backend.app.knowledge.schemas import KnowledgeDocument
+from backend.app.knowledge.vector_store import InMemoryVectorStore
 
 
 def document(content, kind="product_specs"):
@@ -233,7 +233,7 @@ def test_custom_snapshot_configuration_and_legacy_manifest_rejection(tmp_path):
 
 def test_ingestion_refuses_to_overwrite_old_index_before_embedding(tmp_path, monkeypatch):
     settings = settings_for_test(tmp_path)
-    monkeypatch.setattr("src.knowledge.ingestion.get_settings", lambda: settings)
+    monkeypatch.setattr("backend.app.knowledge.ingestion.get_settings", lambda: settings)
     snapshot = load_snapshot()
     store = InMemoryVectorStore()
     original = next(iter(snapshot.chunks.values()))
@@ -250,7 +250,7 @@ def test_ingestion_refuses_to_overwrite_old_index_before_embedding(tmp_path, mon
 
 def test_ingestion_manifest_and_bm25_agree_after_build(tmp_path, monkeypatch):
     settings = settings_for_test(tmp_path)
-    monkeypatch.setattr("src.knowledge.ingestion.get_settings", lambda: settings)
+    monkeypatch.setattr("backend.app.knowledge.ingestion.get_settings", lambda: settings)
     store = InMemoryVectorStore()
     embedder = SimpleNamespace(
         provenance={"provider": "hash", "model": "test"},

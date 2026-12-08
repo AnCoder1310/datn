@@ -48,11 +48,11 @@ CASES = [
 
 
 async def execute(output, ids=None, cases=None):
-    from src.agents.copilot.graph import copilot_agent
-    from src.agents.copilot.runtime import RuntimeBudget
-    from src.config import get_settings
-    from src.knowledge.index_readiness import check_copilot_index
-    from src.observability import graph_config
+    from backend.app.agents.copilot.graph import copilot_agent
+    from backend.app.agents.copilot.runtime import RuntimeBudget
+    from backend.app.config import get_settings
+    from backend.app.knowledge.index_readiness import check_copilot_index
+    from backend.app.observability import graph_config
 
     cases = [c for c in (CASES if cases is None else cases) if not ids or c["case_id"] in ids]
     if not cases or len({c["case_id"] for c in cases}) != len(cases):

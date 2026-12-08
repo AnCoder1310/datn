@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
 
-from src.api.practice_errors import PracticeAPIError, PracticeRoute, practice_exception_handler
+from backend.app.api.practice_errors import PracticeAPIError, PracticeRoute, practice_exception_handler
 
 
 @pytest.mark.asyncio
@@ -46,7 +46,7 @@ async def test_scoped_dependency_errors_leave_other_routes_unchanged(status, cod
 
 
 def test_main_registers_only_practice_error_handler():
-    from src.main import app
+    from backend.app.main import app
 
     assert app.exception_handlers[PracticeAPIError] is practice_exception_handler
     from starlette.exceptions import HTTPException as StarletteHTTPException

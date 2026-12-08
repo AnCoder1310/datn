@@ -28,7 +28,7 @@ const STORAGE_KEY_PREFIX = 'vinfast_copilot_chat_';
 
 export function CopilotView(props) {
   const key = `${props.currentUser?.user_id || ''}:${props.crmTarget?.nonce || ''}:${props.navigationKey ?? props.startPage ?? 'home'}`;
-  return import.meta.env.VITE_STANDALONE_COPILOT_ENABLED === 'true'
+  return process.env.NEXT_PUBLIC_STANDALONE_COPILOT_ENABLED === 'true'
     ? <LegacyCopilotView key={key} {...props} />
     : <CopilotWorkspace key={key} {...props} />;
 }
@@ -36,7 +36,7 @@ export function CopilotView(props) {
 import { renderMarkdownWithCitations } from './markdownRenderer';
 
 
-function LegacyCopilotView({ onOpenDocument, crmTarget, initialQuery = '', currentUser = null }) {
+function LegacyCopilotView({ onOpenDocument, onOpenRoleplay, crmTarget, initialQuery = '', currentUser = null }) {
   const [filterDomain, setFilterDomain] = useState('all');
   const [inputDraft, setInputDraft] = useState({ initialQuery, value: initialQuery || '' });
   const inputMessage = inputDraft.initialQuery === initialQuery ? inputDraft.value : initialQuery || '';
@@ -500,6 +500,7 @@ function LegacyCopilotView({ onOpenDocument, crmTarget, initialQuery = '', curre
               handleSend(q);
             }}
             onOpenDocument={onOpenDocument}
+            onOpenRoleplay={onOpenRoleplay}
             navigationIntent={crmTarget}
           />
         </div>

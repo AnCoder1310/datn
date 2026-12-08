@@ -59,7 +59,7 @@ async def test_agent_handles_empty_query():
 ```python
 import pytest
 from httpx import ASGITransport, AsyncClient
-from src.main import app
+from backend.app.main import app
 
 @pytest.fixture
 async def client():

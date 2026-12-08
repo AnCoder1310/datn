@@ -17,9 +17,9 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import PrivateAttr, ValidationError
 from starlette.responses import StreamingResponse
 
-from src import observability as obs
-from src.agents.copilot.runtime import bounded_io
-from src.config import Settings
+from backend.app import observability as obs
+from backend.app.agents.copilot.runtime import bounded_io
+from backend.app.config import Settings
 
 
 class SchemaFakeChatModel(FakeMessagesListChatModel, ChatOpenAI):
@@ -324,7 +324,7 @@ def test_configuration_defaults_aliases_and_production_guard(monkeypatch):
 
 
 def test_content_is_structured_redacted_and_bounded():
-    from src.agents.copilot.state import Requirement
+    from backend.app.agents.copilot.state import Requirement
 
     class RuntimeSecret:
         def __str__(self):
@@ -477,7 +477,7 @@ async def test_sdk_full_queue_drops_telemetry_without_failing_query(monkeypatch)
 async def test_model_parse_failure_is_safe_and_has_no_hidden_retry(monkeypatch):
     from pydantic import BaseModel
 
-    from src.agents.copilot import model_io
+    from backend.app.agents.copilot import model_io
 
     class Answer(BaseModel):
         ok: bool
@@ -504,7 +504,7 @@ async def test_model_parse_failure_is_safe_and_has_no_hidden_retry(monkeypatch):
         graph.add_node("answer", node)
         graph.add_edge(START, "answer")
         graph.add_edge("answer", END)
-        from src.agents.copilot.errors import CopilotModelOutputError
+        from backend.app.agents.copilot.errors import CopilotModelOutputError
 
         try:
             return await graph.compile().ainvoke({}, config=obs.graph_config())
@@ -530,15 +530,15 @@ async def test_model_parse_failure_is_safe_and_has_no_hidden_retry(monkeypatch):
 @pytest.mark.parametrize("blocked", [False, True])
 @pytest.mark.parametrize("surface", ["legacy", "knowledge", "knowledge_stream"])
 async def test_real_copilot_http_graph_session_and_guard_export(client, tmp_path, monkeypatch, blocked, surface):
-    from src.agents.copilot import model_io
-    from src.agents.copilot.nodes import retrieval
-    from src.agents.copilot.tools import _make_hit
-    from src.api.copilot import current_copilot_user
-    from src.config import get_settings
-    from src.integrations.copilot_sessions import SQLCopilotSessionsRepository
-    from src.knowledge.index_readiness import CorpusSnapshot, load_snapshot
-    from src.knowledge.schemas import ChunkMetadata, KnowledgeChunk
-    from src.main import app
+    from backend.app.agents.copilot import model_io
+    from backend.app.agents.copilot.nodes import retrieval
+    from backend.app.agents.copilot.tools import _make_hit
+    from backend.app.api.copilot import current_copilot_user
+    from backend.app.config import get_settings
+    from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository
+    from backend.app.knowledge.index_readiness import CorpusSnapshot, load_snapshot
+    from backend.app.knowledge.schemas import ChunkMetadata, KnowledgeChunk
+    from backend.app.main import app
     from tests.test_agents.test_copilot_agentic import checked, generated, intake
 
     recorder = RecordingClient()

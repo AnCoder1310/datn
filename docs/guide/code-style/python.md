@@ -49,8 +49,8 @@ from fastapi import APIRouter, HTTPException
 from langchain_core.tools import tool
 
 # 3. Local
-from src.config import get_settings
-from src.models.schemas import ChatRequest
+from backend.app.config import get_settings
+from backend.app.models.schemas import ChatRequest
 ```
 
 ### 5. Error Handling
@@ -74,7 +74,7 @@ except:  # Che mọi lỗi!
 
 ```bash
 # Check
-ruff check src/ tests/
+ruff check backend/ tests/
 
 # Auto-fix
 ruff check --fix src/ tests/

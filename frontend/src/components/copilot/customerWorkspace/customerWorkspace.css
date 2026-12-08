@@ -3750,9 +3750,15 @@
 }
 
 .sw-concern-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   margin-top: 4px;
   margin-left: 12px;
 }
+
+.sw-profile-mentioned-models { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 
 .sw-concern-status-tag {
   font-size: 10px;

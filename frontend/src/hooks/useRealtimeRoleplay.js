@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { practiceApi } from '../api/practiceApi';
 import { attachPracticeMicrophone, encodePracticeAudio } from './localPracticeMedia';
-import microphoneWorklet from './practiceMicrophone.worklet.js?url&no-inline';
 
 const initial = { status: 'idle', error: '', model: '', messages: [], incomplete: false };
 const ended = new Set(['ended', 'disconnected']);
@@ -169,7 +168,7 @@ export function useRealtimeRoleplay(sessionId, audioRef, onCallClosed) {
     if (!Context || !globalThis.AudioWorkletNode) throw new Error('Trình duyệt cần hỗ trợ AudioWorklet để gọi thoại cục bộ.');
     call.local = true;
     call.context = new Context({ sampleRate: 16000 });
-    await call.context.audioWorklet.addModule(microphoneWorklet);
+    await call.context.audioWorklet.addModule('/worklets/practiceMicrophone.worklet.js');
     await call.context.resume();
     if (!isCurrent()) return;
     call.processor = await attachPracticeMicrophone(call.context, stream, (data) => handleLocalCapture(call, data));

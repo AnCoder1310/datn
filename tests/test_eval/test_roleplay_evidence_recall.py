@@ -5,9 +5,9 @@ from typing import get_args
 
 import pytest
 
+from backend.app.agents.roleplay.contracts import ClaimCategory
+from backend.app.knowledge.schemas import ChunkMetadata, KnowledgeChunk
 from eval.roleplay_eval import evidence_recall
-from src.agents.roleplay.contracts import ClaimCategory
-from src.knowledge.schemas import ChunkMetadata, KnowledgeChunk
 
 
 class FixedRetriever:

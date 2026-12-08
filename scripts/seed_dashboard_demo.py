@@ -18,12 +18,12 @@ from sqlalchemy import create_engine, insert, select, text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.config import get_settings
-from src.integrations.auth_repository import SQLAuthRepository
-from src.integrations.practice_persistence import normalize_database_url
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.models.sales_copilot import CustomerProfileSnapshot, FollowupTask
-from src.services.sales_agenda_service import SalesAgendaService
+from backend.app.config import get_settings
+from backend.app.integrations.auth_repository import SQLAuthRepository
+from backend.app.integrations.practice_persistence import normalize_database_url
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.models.sales_copilot import DASHBOARD_DEMO_PREFIX, CustomerProfileSnapshot, FollowupTask
+from backend.app.services.sales_agenda_service import SalesAgendaService
 
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 LABEL = ""
@@ -43,7 +43,7 @@ ISSUES = [[], ["Chưa rõ phương án sạc tại chung cư"], ["Cần bảng d
 def build_rows(repo, owner, now):
     now = now.astimezone(TZ).replace(second=0, microsecond=0)
     today = now.replace(hour=0, minute=0)
-    prefix = "dashdemo1_" + hashlib.sha256(owner.encode()).hexdigest()[:10] + "_"
+    prefix = DASHBOARD_DEMO_PREFIX + hashlib.sha256(owner.encode()).hexdigest()[:10] + "_"
     ident = lambda kind, value: f"{prefix}{kind}_{value}"
     utc = lambda value: value.astimezone(UTC)
     dump = lambda value: json.dumps(value, ensure_ascii=False)

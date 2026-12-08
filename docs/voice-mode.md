@@ -25,6 +25,23 @@ VieNeu hỗ trợ tiếng cười và tiếng thở dài thử nghiệm. Chỉ �
 
 Nguồn kỹ thuật [model card Apache-2.0](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo) và [SDK VieNeu](https://docs.vieneu.io/docs/sdk/overview/).
 
+## Chạy Voice AI cục bộ trong Docker
+
+Overlay Voice cài runtime CPU và bật dịch vụ Ollama nội bộ. Chuẩn bị checkpoint Whisper, accent classifier, cache VieNeu và blob Ollama trên máy triển khai trước khi khởi động. Giữ model đã dùng của dự án là `qwen2.5:7b`.
+
+```bash
+HF_HOME="$PWD/data/voice-models/vieneu-cache" HF_HUB_DISABLE_IMPLICIT_TOKEN=1 \
+  python scripts/download_local_voice_models.py --tts
+OLLAMA_NO_CLOUD=1 OLLAMA_MODELS="$PWD/data/voice-models/ollama" ollama serve
+# Ở terminal khác với Ollama đang phục vụ cache trên máy:
+ollama pull qwen2.5:7b
+docker compose -f docker-compose.yml -f docker-compose.voice.yml up --build
+```
+
+Dừng Ollama host sau khi tải model nếu cần giải phóng bộ nhớ. Container Ollama dùng cache ở thư mục `ollama` và không mở cổng ra máy host. Overlay đọc các checkpoint còn lại từ mount chỉ đọc. Với cache VieNeu đã tải trước đó, chạy `HF_HOME="$PWD/data/voice-models/vieneu-cache" python scripts/download_local_voice_models.py --prepare-tts-cache` để chuẩn bị bản Docker mà không tải lại. Lệnh tạo `vieneu-docker-cache` riêng để ONNX Runtime đọc được weight đi kèm graph. Có thể đặt `LOCAL_VOICE_MODELS_HOST_DIR` tới thư mục checkpoint đã chuẩn bị. Dùng `docker-compose.prod.yml` làm tệp đầu tiên để áp overlay vào cấu hình production.
+
+Ollama có health check riêng. Phòng luyện tập báo riêng khi Ollama chưa chạy, khi dịch vụ không đọc được danh sách model hoặc khi kho model thiếu model đang cấu hình. Với model đã tải trong repo, chạy `make voice-ollama` từ gốc AI-Sale và giữ terminal mở. Nếu Ollama đã chạy với kho model khác, dùng `ollama list` để kiểm tra model mà dịch vụ hiện tại thấy. Khi gọi thoại bị gián đoạn, chế độ chat vẫn dùng cấu hình model AI riêng của ứng dụng. `LOCAL_VOICE_DIALOGUE_TIMEOUT_SECONDS` mặc định 90 giây trong overlay CPU và 43 giây khi chạy backend trực tiếp. `LOCAL_VOICE_TTS=system` chọn giọng hệ thống để chẩn đoán TTS khi cache VieNeu không sẵn sàng. Sau khi mở ứng dụng trên HTTPS hoặc localhost, xác nhận mic thật, hai lượt nói có transcript, phát và ngắt lời, kết nối lại và giữ lịch sử phiên.
+
 ## Cấu hình OpenAI Realtime tùy chọn
 
 Các mục dưới đây áp dụng khi đặt `PRACTICE_CALL_BACKEND=openai`.

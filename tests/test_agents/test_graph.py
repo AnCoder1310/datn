@@ -1,6 +1,6 @@
 import pytest
 
-from src.agents.graph import build_graph
+from backend.app.agents.graph import build_graph
 
 
 @pytest.mark.asyncio

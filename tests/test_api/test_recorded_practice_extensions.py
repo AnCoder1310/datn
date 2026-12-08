@@ -4,25 +4,25 @@ import httpx
 import pytest
 from fastapi import FastAPI, Header, HTTPException
 
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import RoleplayMessage, TerminationStatus
-from src.api.practice_errors import PracticeAPIError, practice_exception_handler
-from src.api.recorded_practice import create_recorded_practice_routers
-from src.integrations.audit_repository import SQLSalesAuditRepository
-from src.integrations.practice_records import SQLPracticeRecordsRepository
-from src.models.auth import AuthenticatedUser, UserRole
-from src.models.evaluation import (
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import RoleplayMessage, TerminationStatus
+from backend.app.api.practice_errors import PracticeAPIError, practice_exception_handler
+from backend.app.api.recorded_practice import create_recorded_practice_routers
+from backend.app.integrations.audit_repository import SQLSalesAuditRepository
+from backend.app.integrations.practice_records import SQLPracticeRecordsRepository
+from backend.app.models.auth import AuthenticatedUser, UserRole
+from backend.app.models.evaluation import (
     CriterionEvaluation,
     CriterionStatus,
     CriterionType,
     SessionEvaluationResult,
     TranscriptEvidence,
 )
-from src.services.audit_service import SalesAuditService
-from src.services.deal_diagnostic import DealDiagnosticService
-from src.services.practice import PracticeResultView, PracticeSessionView
-from src.services.recorded_practice import RecordedPracticeService
-from src.services.scenario_generator import ScenarioGeneratorService
+from backend.app.services.audit_service import SalesAuditService
+from backend.app.services.deal_diagnostic import DealDiagnosticService
+from backend.app.services.practice import PracticeResultView, PracticeSessionView
+from backend.app.services.recorded_practice import RecordedPracticeService
+from backend.app.services.scenario_generator import ScenarioGeneratorService
 
 
 async def fake_identity(x_test_identity: str | None = Header(None)) -> AuthenticatedUser:
@@ -235,7 +235,7 @@ async def test_management_extensions_flow(tmp_path):
 
 @pytest.mark.asyncio
 async def test_review_rolls_back_if_audit_fails_and_retries_once(tmp_path, monkeypatch):
-    from src.services.practice_records import ManagerReviewDecision, ReviewConflictError
+    from backend.app.services.practice_records import ManagerReviewDecision, ReviewConflictError
 
     db = f"sqlite:///{tmp_path / 'records.db'}"
     records = SQLPracticeRecordsRepository(db)
@@ -270,8 +270,8 @@ async def test_review_rolls_back_if_audit_fails_and_retries_once(tmp_path, monke
 async def test_assignment_due_date_uses_vietnam_midnight_and_audit_is_atomic(tmp_path, monkeypatch):
     from datetime import UTC, date, datetime
 
-    import src.services.recorded_practice as recorded_module
-    from src.services.practice_records import AssignmentConflictError, CreateAssignmentInput
+    import backend.app.services.recorded_practice as recorded_module
+    from backend.app.services.practice_records import AssignmentConflictError, CreateAssignmentInput
 
     class FixedDatetime(datetime):
         @classmethod

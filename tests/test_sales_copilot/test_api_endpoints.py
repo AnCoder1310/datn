@@ -6,11 +6,11 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from src.api.sales_copilot import router
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.models.auth import AuthenticatedUser
-from src.services.sales_conversation_service import SalesConversationService
-from src.services.sales_copilot_analyzer import SalesCopilotAnalyzer
+from backend.app.api.sales_copilot import router
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.models.auth import AuthenticatedUser
+from backend.app.services.sales_conversation_service import SalesConversationService
+from backend.app.services.sales_copilot_analyzer import SalesCopilotAnalyzer
 
 
 @pytest.fixture
@@ -133,18 +133,18 @@ def test_copilot_contextual_chat_endpoint(tmp_path, monkeypatch, request):
     from cryptography.fernet import Fernet
     from pydantic import SecretStr
 
-    from src.config import get_settings
+    from backend.app.config import get_settings
     monkeypatch.setattr(get_settings(), "sales_pii_key", SecretStr(Fernet.generate_key().decode()))
     from fastapi import FastAPI
 
-    from src.agents.copilot.runtime import CopilotAdmission
-    from src.agents.copilot.state import Citation
-    from src.api.copilot import CopilotQueryResponse
-    from src.api.sales_copilot import router
-    from src.config import get_settings
-    from src.integrations.copilot_sessions import SQLCopilotSessionsRepository
-    from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-    from src.models.auth import AuthenticatedUser
+    from backend.app.agents.copilot.runtime import CopilotAdmission
+    from backend.app.agents.copilot.state import Citation
+    from backend.app.api.copilot import CopilotQueryResponse
+    from backend.app.api.sales_copilot import router
+    from backend.app.config import get_settings
+    from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository
+    from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+    from backend.app.models.auth import AuthenticatedUser
 
     async def mock_query_copilot(req, **kwargs):
         assert "VF 3" in req.query
@@ -165,7 +165,7 @@ def test_copilot_contextual_chat_endpoint(tmp_path, monkeypatch, request):
             suggested_message="Anh có thể cân nhắc VF 3 phù hợp đi làm 20km/ngày.",
         )
 
-    monkeypatch.setattr("src.services.copilot_query.query_copilot", mock_query_copilot)
+    monkeypatch.setattr("backend.app.services.copilot_query.query_copilot", mock_query_copilot)
     url = f"sqlite:///{tmp_path / 'endpoint.db'}"
     repo, sessions = SQLSalesCopilotRepository(url), SQLCopilotSessionsRepository(url)
     customer_id = repo.create_customer(name="Khách kiểm thử", advisor_id="lookup-test")
@@ -221,3 +221,33 @@ def test_history_chat_without_analysis_persists_answer_and_resolves_live_source(
     assert page["messages"][-1]["content"] == "Chị muốn lái thử VF 7."
     assert client.post(endpoint, json={"query": "về xe nào", "analysis_id": "invalid"}).status_code == 404
     assert client.post(f"{prefix}/customers/{other}/history-chat", json={"query": "về xe nào"}).status_code == 404
+
+
+def test_history_chat_returns_source_excerpts_when_provider_is_unavailable(client, monkeypatch):
+    from cryptography.fernet import Fernet
+    from pydantic import SecretStr
+
+    from backend.app.config import get_settings
+    from backend.app.services.customer_pii import CustomerModelError, CustomerPII
+
+    monkeypatch.setattr(get_settings(), "sales_intelligence_v2_enabled", True)
+    monkeypatch.setattr(get_settings(), "sales_pii_key", SecretStr(Fernet.generate_key().decode()))
+    unavailable = AsyncMock(side_effect=CustomerModelError("Provider unavailable"))
+    monkeypatch.setattr(CustomerPII, "ask_with_local_fallback", unavailable)
+    repo = client.app.state.sales_copilot_repository
+    customer = repo.create_customer(name="Customer", advisor_id="endpoint-test")
+    conversation = repo.get_or_create_conversation(customer)
+    source = repo.add_message(conversation, "customer", "Chị muốn lái thử vào cuối tuần.")
+    other = repo.create_customer(name="Other", advisor_id="other-advisor")
+    repo.add_message(repo.get_or_create_conversation(other), "customer", "Tôi muốn lái thử vào thứ tư.")
+
+    endpoint = f"/api/v1/sales-copilot/customers/{customer}"
+    response = client.post(f"{endpoint}/history-chat", json={"query": "Khách muốn lái thử lúc nào?"})
+    assert response.status_code == 200
+    answer = response.json()
+    assert answer["answer_mode"] == "excerpts"
+    assert answer["evidence"] == [{"message_id": source.id, "quote": source.content, "conversation_id": conversation}]
+    assert client.get(f"{endpoint}/intelligence").json()["chat"][0]["answer_mode"] == "excerpts"
+    unavailable.assert_awaited_once()
+    unmatched = client.post(f"{endpoint}/history-chat", json={"query": "Chính sách bảo hành mấy năm?"}).json()
+    assert unmatched["answer_mode"] == "excerpts" and unmatched["evidence"] == []

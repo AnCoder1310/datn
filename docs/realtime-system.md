@@ -32,14 +32,14 @@ SQLAlchemy tạo thêm `live_events`, `live_event_sequence`, `live_chat_receipts
 
 - Backend mới nằm trong `src/realtime/`. Phần tích hợp nằm trong `src/main.py`, `src/api/auth.py`, `src/api/sales_copilot.py`, các repository CRM, xác thực, kiểm toán, luyện tập và checkpoint cùng dịch vụ lịch.
 - Web dùng `frontend/src/realtime/`, `frontend/src/api/liveApi.js` và `CustomerPortalChat`. Đã nối trang đăng nhập, chuông thông báo, CRM, Dashboard, phòng luyện và giao diện quản lý. Đường dẫn sâu của thông báo trò chuyện, lịch hẹn và kết quả trỏ về chức năng tương ứng.
-- Cấu hình nằm trong `requirements.txt`, `requirements.lock`, Docker, các tệp Compose và các tệp môi trường mẫu. Vite và Caddy chuyển tiếp WebSocket cùng origin.
+- Cấu hình nằm trong `requirements.txt`, `requirements.lock`, Docker, các tệp Compose và các tệp môi trường mẫu. Next.js và Caddy chuyển tiếp WebSocket cùng origin.
 - Kiểm thử bổ sung trong `tests/test_api/test_live.py`, `tests/test_integrations/test_live_redis.py` và `frontend/tests/liveClient.test.mjs`.
 
 ## Chạy cục bộ
 
 1. Cài dependency Python từ `requirements.lock` và dependency frontend hiện có.
-2. Dùng `docker compose up --build` để chạy frontend, backend, PostgreSQL và Redis trên mạng nội bộ của Compose. Redis không mở cổng ra ngoài. Hoặc chạy backend bằng `uvicorn src.main:app --host 127.0.0.1 --port 8000 --ws-max-size 16384` và chạy `npm run dev` trong `frontend` theo cấu hình cục bộ của dự án.
-3. Nếu chạy Redis riêng, đặt `LIVE_REDIS_URL` tới máy chủ Redis và tùy chọn `LIVE_REDIS_CHANNEL` để phân vùng theo môi trường. Nếu chạy frontend với backend ở cổng khác, đặt `AI_SALE_BACKEND_UPSTREAM` trước khi chạy Vite.
+2. Dùng `docker compose up --build` để chạy frontend, backend, PostgreSQL và Redis trên mạng nội bộ của Compose. Redis không mở cổng ra ngoài. Hoặc chạy backend bằng `uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --ws-max-size 16384` và chạy `npm run dev` trong `frontend` theo cấu hình cục bộ của dự án.
+3. Nếu chạy Redis riêng, đặt `LIVE_REDIS_URL` tới máy chủ Redis và tùy chọn `LIVE_REDIS_CHANNEL` để phân vùng theo môi trường. Nếu chạy frontend với backend ở cổng khác, đặt `AI_SALE_BACKEND_UPSTREAM` trước khi chạy Next.js.
 4. Khách tạo tài khoản, đăng nhập rồi đặt lịch trong cổng khách để hội thoại liên kết theo danh tính đã xác thực. Hội thoại đặt lịch ẩn danh cũ tiếp tục thuộc quy trình CRM của tư vấn viên.
 
 ## Triển khai production

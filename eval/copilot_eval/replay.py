@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from eval.copilot_eval.experiment import digest, save
-from src.agents.copilot.tools import reciprocal_rank_fusion
+from backend.app.agents.copilot.tools import reciprocal_rank_fusion
 
 
 def execute(output):
@@ -14,7 +14,7 @@ def execute(output):
 
     output = writable(output)
     frozen = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
-    if frozen["runtime_hash"] != tree_hash(REPO / "src")[0]:
+    if frozen["runtime_hash"] != tree_hash(REPO / "backend/app")[0]:
         raise RuntimeError("RRF replay requires the captured runtime source")
     manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
     cases = json.loads((output / "cases.json").read_text(encoding="utf-8"))

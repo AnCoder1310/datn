@@ -8,19 +8,20 @@ import pytest
 from cryptography.fernet import Fernet
 from langchain_core.messages import AIMessage
 from langchain_openai import ChatOpenAI
-from pydantic import SecretStr
+from pydantic import AnyHttpUrl, SecretStr
 from sqlalchemy import insert, select, update
 
-from src.config import get_settings
-from src.integrations.customer_intelligence_store import IntelligenceStore
-from src.integrations.intelligence_migration import migrate_appointment_stages
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.models.customer_intelligence import Event, Extraction, HistoryAnswer, Recap
-from src.models.sales_copilot import LeadStage, LeadStatus
-from src.services.customer_pii import CustomerModelError, CustomerPII, PIIUnavailableError
-from src.services.intelligence_engine import IntelligenceEngine, stage_for
-from src.services.sales_agenda_service import SalesAgendaService
-from src.services.sales_conversation_service import SalesConversationService
+from backend.app.config import get_settings
+from backend.app.integrations.customer_intelligence_store import IntelligenceStore
+from backend.app.integrations.intelligence_migration import migrate_appointment_stages
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.models.customer_intelligence import Event, Extraction, HistoryAnswer, MessageTaskSuggestions, Recap
+from backend.app.models.sales_copilot import LeadStage, LeadStatus
+from backend.app.services.customer_pii import CustomerModelError, CustomerPII, PIIUnavailableError
+from backend.app.services.intelligence_engine import IntelligenceEngine, stage_for
+from backend.app.services.local_voice_models import LocalDialogue
+from backend.app.services.sales_agenda_service import SalesAgendaService
+from backend.app.services.sales_conversation_service import SalesConversationService
 
 
 @pytest.fixture
@@ -52,6 +53,53 @@ def mock_analysis(monkeypatch, extraction):
         return extraction if schema is Extraction else Recap(text="Khách đang so sánh hai dòng xe.")
 
     monkeypatch.setattr(CustomerPII, "ask", ask)
+
+
+@pytest.mark.asyncio
+async def test_local_fallback_publishes_analysis_and_keeps_task_suggestions_unsaved(crm, monkeypatch):
+    repo, cid, conv, source = crm
+    settings = get_settings()
+    monkeypatch.setattr(settings, "practice_call_backend", "local")
+    monkeypatch.setattr(settings, "local_voice_dialogue_url", AnyHttpUrl("http://127.0.0.1:11434"))
+    primary = AsyncMock(side_effect=CustomerModelError("Gateway unavailable"))
+    monkeypatch.setattr(CustomerPII, "ask", primary)
+    task_source = repo.add_message(
+        conv, "customer", "Anh muốn hẹn lái thử. Em gửi giúp anh bảng tính trả góp.",
+        sent_at=datetime(2024, 1, 2, tzinfo=UTC),
+    )
+
+    async def local(self, schema, messages, **_):
+        assert "0912 345 678" not in messages[1]["content"]
+        if schema is Extraction:
+            return Extraction(facts=[{
+                "field": "interested_models", "value": ["VF 6", "VF 7"],
+                "evidence": [{"message_id": source.id, "quote": "Tôi so sánh VF 6 và VF 7."}],
+            }])
+        if schema is Recap:
+            return Recap(text="Khách đang so sánh VF 6 và VF 7.")
+        assert schema is MessageTaskSuggestions
+        return MessageTaskSuggestions(tasks=[
+            {"title": "Hẹn lái thử", "item_type": "appointment", "starts_at": "2028-02-01T15:00:00+07:00",
+             "source_quote": "Anh muốn hẹn lái thử."},
+            {"title": "Gửi bảng tính trả góp", "source_quote": "Em gửi giúp anh bảng tính trả góp."},
+            {"title": "Nội dung từ tin nhắn khác", "source_quote": "Tôi so sánh VF 6 và VF 7."},
+        ])
+
+    monkeypatch.setattr(LocalDialogue, "structured_chat", local)
+    engine = IntelligenceEngine(repo)
+    analysis = await engine.analyze(conv, "sales")
+    assert analysis["status"] == "success"
+    assert primary.await_count == 1  # Recap reuses the local model for this analysis.
+    suggestions = await engine.suggest_tasks_from_message(conv, task_source.id, "sales")
+    appointment, task = suggestions["tasks"]
+    assert appointment["starts_at"] is None
+    assert appointment["ends_at"] is None
+    assert datetime.fromisoformat(task["starts_at"]) > datetime.now(UTC)
+    assert all(item["source_message_ids"] == [task_source.id] for item in suggestions["tasks"])
+    assert repo.list_tasks_for_customer(cid) == []
+    thanks = repo.add_message(conv, "customer", "Cảm ơn em nhé!")
+    assert (await engine.suggest_tasks_from_message(conv, thanks.id, "sales"))["tasks"] == []
+    assert primary.await_count == 2
 
 
 @pytest.mark.parametrize(
@@ -105,7 +153,7 @@ def test_phone_tokens_stable_across_vietnamese_formats(crm):
 @pytest.mark.asyncio
 async def test_pii_missing_key_blocks_before_model(crm, monkeypatch):
     factory = AsyncMock()
-    monkeypatch.setattr("src.services.customer_pii.get_llm", factory)
+    monkeypatch.setattr("backend.app.services.customer_pii.get_llm", factory)
     monkeypatch.setattr(get_settings(), "sales_pii_key", SecretStr(""))
     with pytest.raises(PIIUnavailableError):
         CustomerPII()
@@ -162,7 +210,7 @@ async def test_incremental_keeps_confirmation_and_rejects_bad_quote(crm, monkeyp
 @pytest.mark.asyncio
 async def test_private_compatible_gateway_receives_schema_and_masked_messages(crm, monkeypatch):
     model = ChatOpenAI(base_url="https://gateway.example/v1", api_key="test", model="test", temperature=0.3)
-    monkeypatch.setattr("src.services.customer_pii.get_llm", lambda **kwargs: model)
+    monkeypatch.setattr("backend.app.services.customer_pii.get_llm", lambda **kwargs: model)
 
     async def invoke(self, messages, config):
         assert self.temperature is None
@@ -377,7 +425,7 @@ async def test_provider_receives_only_masked_data_and_no_callbacks(crm, monkeypa
     async def invoke(messages, config):
         from langsmith import get_tracing_context
 
-        from src.observability import graph_config
+        from backend.app.observability import graph_config
 
         assert get_tracing_context()["enabled"] is False
         assert config["callbacks"] == [] and graph_config() == {}
@@ -385,7 +433,7 @@ async def test_provider_receives_only_masked_data_and_no_callbacks(crm, monkeypa
         return Recap(text="Đã ghi nhận.")
 
     model = SimpleNamespace(with_structured_output=lambda *args, **kwargs: SimpleNamespace(ainvoke=invoke))
-    monkeypatch.setattr("src.services.customer_pii.get_llm", lambda **kwargs: model)
+    monkeypatch.setattr("backend.app.services.customer_pii.get_llm", lambda **kwargs: model)
     pii = CustomerPII()
     await pii.ask(
         "Summarize",
@@ -411,7 +459,7 @@ async def test_provider_failure_has_no_plaintext_error_or_logs(crm, monkeypatch,
         raise RuntimeError("CUSTOMER SECRET 0912345678")
 
     model = SimpleNamespace(with_structured_output=lambda *args, **kwargs: SimpleNamespace(ainvoke=fail))
-    monkeypatch.setattr("src.services.customer_pii.get_llm", lambda **kwargs: model)
+    monkeypatch.setattr("backend.app.services.customer_pii.get_llm", lambda **kwargs: model)
     with pytest.raises(ValueError) as error:
         await CustomerPII().ask("Summarize", {"content": "0912345678"}, Recap)
     assert "0912345678" not in str(error.value) + caplog.text
@@ -627,7 +675,7 @@ async def test_history_vehicle_question_works_without_analysis_or_pii_provider(c
     assert engine.store.head(cid)["revision"] == 0
     model.assert_not_awaited()
 
-    with pytest.raises(ValueError, match="Chưa thể trả lời"):
+    with pytest.raises(PIIUnavailableError):
         await engine.chat(cid, "sales", None, "Khách sinh ngày nào?")
     with pytest.raises(LookupError):
         await engine.chat(cid, "other", None, "về xe nào")
@@ -681,6 +729,30 @@ async def test_history_automatic_scope_reuses_fresh_snapshot_and_reads_new_messa
 
 
 @pytest.mark.asyncio
+async def test_history_falls_back_to_local_model_and_verifies_source(crm, monkeypatch):
+    repo, cid, conv, source = crm
+    settings = get_settings()
+    monkeypatch.setattr(settings, "practice_call_backend", "local")
+    monkeypatch.setattr(settings, "local_voice_dialogue_url", AnyHttpUrl("http://127.0.0.1:11434"))
+    primary = AsyncMock(side_effect=CustomerModelError("Gateway unavailable"))
+    monkeypatch.setattr(CustomerPII, "ask", primary)
+
+    async def local(self, schema, messages, **_):
+        assert schema is HistoryAnswer
+        assert "0912 345 678" not in messages[1]["content"]
+        return HistoryAnswer(answer="Khách đang so sánh hai mẫu xe.", evidence=[
+            {"message_id": source.id, "quote": "Tôi so sánh VF 6 và VF 7."},
+        ])
+
+    monkeypatch.setattr(LocalDialogue, "structured_chat", local)
+    answer = await IntelligenceEngine(repo).chat(cid, "sales", None, "Khách trao đổi những gì?")
+    primary.assert_awaited_once()
+    assert answer["evidence"] == [
+        {"message_id": source.id, "quote": "Tôi so sánh VF 6 và VF 7.", "conversation_id": conv},
+    ]
+
+
+@pytest.mark.asyncio
 async def test_history_rejects_partial_results_when_one_chunk_fails(crm, monkeypatch):
     repo, cid, conv, first = crm
     for index in range(60):
@@ -693,10 +765,13 @@ async def test_history_rejects_partial_results_when_one_chunk_fails(crm, monkeyp
     model = AsyncMock(side_effect=[complete_chunk, ValueError("provider error")])
     monkeypatch.setattr(CustomerPII, "ask", model)
 
-    with pytest.raises(ValueError, match="Chưa thể trả lời"):
-        await engine.chat(cid, "sales", None, "Khách nhắc VF 6 mấy lần?")
+    answer = await engine.chat(cid, "sales", None, "Khách nhắc VF 6 mấy lần?")
     assert model.await_count == 2
-    assert engine.store.chats(cid) == []
+    assert answer["answer_mode"] == "excerpts"
+    assert complete_chunk.answer not in answer["answer"]
+    assert answer["evidence"][0]["message_id"] == first.id
+    assert answer["evidence"][0]["quote"] in first.content
+    assert "0912" not in json.dumps(answer) and "01/02/1990" not in json.dumps(answer)
 
 
 @pytest.mark.asyncio
@@ -755,3 +830,26 @@ async def test_analysis_cannot_publish_after_customer_is_transferred(crm, monkey
         await engine.analyze(conv, "sales")
     assert engine.store.analysis(customer_id)["analysis_id"] == first["analysis_id"]
     assert engine.store.status(customer_id)["pending_message_count"] == 1
+
+
+def test_customer_pii_rotation_preserves_old_ciphertext_and_only_writes_with_the_new_key(monkeypatch):
+    from cryptography.fernet import InvalidToken
+
+    from backend.app.services.customer_pii import CustomerPII
+
+    settings = get_settings()
+    old_key, new_key = Fernet.generate_key(), Fernet.generate_key()
+    monkeypatch.setattr(settings, "sales_pii_previous_key", None)
+    monkeypatch.setattr(settings, "sales_pii_key", SecretStr(old_key.decode()))
+    initial = CustomerPII(customer_id="rotation-test")
+    masked = initial.mask("Gọi 0901234567")
+    legacy = initial.encrypt()
+
+    monkeypatch.setattr(settings, "sales_pii_key", SecretStr(new_key.decode()))
+    monkeypatch.setattr(settings, "sales_pii_previous_key", SecretStr(old_key.decode()))
+    rotated = CustomerPII(legacy, customer_id="rotation-test")
+    assert rotated.restore(masked) == "Gọi 0901234567"
+    ciphertext = rotated.encrypt()
+    assert Fernet(new_key).decrypt(ciphertext.encode())
+    with pytest.raises(InvalidToken):
+        Fernet(old_key).decrypt(ciphertext.encode())

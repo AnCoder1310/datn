@@ -11,13 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.agents.roleplay.scenario_loader import ScenarioRepository  # noqa: E402
-from src.integrations.practice_policy import (  # noqa: E402
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository  # noqa: E402
+from backend.app.integrations.practice_policy import (  # noqa: E402
     OfflinePolicyRetriever,
     ScenarioPolicyResolver,
     valid_policy_chunk,
 )
-from src.knowledge.validity import today_in_vietnam  # noqa: E402
+from backend.app.knowledge.validity import today_in_vietnam  # noqa: E402
 
 
 def check_coverage(

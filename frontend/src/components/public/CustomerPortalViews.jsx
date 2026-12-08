@@ -1,149 +1,17 @@
 import { useState } from 'react';
-import { ArrowRight, CalendarDays, CarFront, Heart, MapPin, MessageCircle, Search, ShieldCheck } from 'lucide-react';
-import { VEHICLES as catalog } from '../../data/vehicleData';
-import { PRICING_TARIFFS } from '../../data/feeData';
+import { ArrowRight, CalendarDays, MessageCircle, ShieldCheck } from 'lucide-react';
+import { NotificationPreferences } from '../layout/NotificationDrawer';
 import { Modal } from '../common/Modal';
 import { appointmentName, formatAppointment } from './customerPortalDates';
 
-const VEHICLES = catalog.map((item) => item.id === 'vf5' ? { ...item, model: 'VF 5' } : item);
-
 const statusLabels = {
   pending: 'Đã xác nhận', in_progress: 'Đang diễn ra', completed: 'Đã hoàn thành',
-  cancelled: 'Đã hủy', requested: 'Chờ tư vấn viên xác nhận', processed: 'Đã tiếp nhận', waiting_assignment: 'Chờ phân công',
+  cancelled: 'Đã hủy', withdrawn: 'Đã rút yêu cầu', requested: 'Chờ tư vấn viên xác nhận', processed: 'Đã tiếp nhận', waiting_assignment: 'Chờ phân công',
 };
-const stages = { new: 'Bắt đầu tư vấn', discovery: 'Tìm hiểu nhu cầu', qualified: 'Đang được tư vấn',
-  considering: 'Đang cân nhắc', negotiating: 'Trao đổi phương án', deposit_process: 'Chuẩn bị đặt cọc',
-  won: 'Đã hoàn tất tư vấn', lost: 'Đã kết thúc tư vấn' };
-const specFields = [['range', 'Quãng đường'], ['power', 'Công suất'], ['battery_capacity', 'Dung lượng pin'], ['charging_dc', 'Sạc nhanh']];
-const categories = { urban: 'Đi lại đô thị', midsize: 'Đi cùng gia đình', flagship: 'Trải nghiệm cao cấp', truck: 'Bán tải' };
-const vehicleImage = (item) => `/vehicles/official/${item.model.toLowerCase().replaceAll(' ', '-')}.webp`;
-const pricing = PRICING_TARIFFS.find((doc) => doc.category === 'Bảng giá Xe niêm yết');
 const byDate = (a, b) => new Date(a.starts_at) - new Date(b.starts_at);
 const upcoming = (item) => ['pending', 'in_progress'].includes(item.status) && Date.parse(item.ends_at || item.starts_at) >= Date.now();
 
-export function PortalOverview({ name, data, onNavigate, onBooking }) {
-  const favorite = data?.favorites?.[0] || data?.interested_models?.[0];
-  const hero = VEHICLES.find((item) => item.model === favorite) || VEHICLES.find((item) => item.model === 'VF 7');
-  const appointments = (data?.appointments || []).filter(upcoming).sort(byDate);
-  const consultation = appointments.find((item) => item.kind === 'consultation');
-  const drive = appointments.find((item) => item.kind === 'test_drive');
-  const last = data?.conversations?.[0];
-  return <>
-    <section className="cp-hero">
-      <div>
-        <p className="cp-eyebrow">Cổng khách hàng VinFast</p>
-        <h1>Xin chào, {name}</h1>
-        <p>{data?.advisor_name ? 'Trao đổi với tư vấn viên, xem lịch hẹn hoặc khám phá chiếc xe tiếp theo của bạn.' : 'Tìm mẫu xe phù hợp và gửi yêu cầu để VinFast kết nối tư vấn viên cho bạn.'}</p>
-        <div className="cp-actions">
-          <button className="cp-primary" type="button" onClick={() => data?.advisor_name ? onNavigate('chat', last?.id) : onBooking('consultation')}><MessageCircle size={18} /> {data?.advisor_name ? 'Nhắn tư vấn viên' : 'Yêu cầu tư vấn'}</button>
-          <button className="cp-secondary" type="button" onClick={() => onNavigate('vehicles')}>Khám phá xe <ArrowRight size={17} /></button>
-        </div>
-      </div>
-      {hero && <img src={vehicleImage(hero)} alt={hero.name} />}
-    </section>
-    <div className="cp-overview-grid">
-      <section className="cp-panel cp-contact">
-        <div className="cp-section-title"><MessageCircle size={19} /><h2>Tư vấn viên của bạn</h2></div>
-        <strong>{data?.advisor_name || 'Đang chờ phân công'}</strong>
-        {data?.showroom && <span className="cp-meta"><MapPin size={15} /> {data.showroom}</span>}
-        <span className="cp-status" data-status={data?.assignment_pending ? 'waiting_assignment' : undefined}>
-          {data?.assignment_pending ? (data.advisor_name ? 'Đang chờ bàn giao' : 'Đang chờ phân công')
-            : stages[data?.stage] || (data?.advisor_name ? 'Đã có tư vấn viên' : 'Chưa kết nối tư vấn viên')}
-        </span>
-        {last?.preview && <button className="cp-thread-preview" type="button" onClick={() => onNavigate('chat', last.id)}><span>Hội thoại gần nhất</span><strong>{last.preview}</strong></button>}
-      </section>
-      <section className="cp-panel cp-contact">
-        <div className="cp-section-title"><CalendarDays size={19} /><h2>Lịch tiếp theo</h2></div>
-        {[['Tư vấn', consultation, 'consultation'], ['Lái thử', drive, 'test_drive']].map(([label, item, kind]) =>
-          <div className="cp-overview-row" key={kind}>
-            <div><strong>{label}</strong><p>{item ? formatAppointment(item.starts_at) : 'Chưa có lịch sắp tới'}</p></div>
-            <button className="cp-link" type="button" onClick={() => item ? onNavigate('appointments') : onBooking(kind)}>
-              {item ? 'Xem lịch' : kind === 'test_drive' ? 'Đăng ký lái thử' : 'Đặt lịch tư vấn'}
-            </button>
-          </div>
-        )}
-      </section>
-      <section className="cp-panel cp-contact">
-        <div className="cp-section-title"><Heart size={19} /><h2>Xe đang quan tâm</h2></div>
-        <p>{[...new Set([...(data?.favorites || []), ...(data?.interested_models || [])])].join(' · ') || 'Khám phá các dòng xe và lưu mẫu bạn muốn xem lại.'}</p>
-        <button className="cp-link" type="button" onClick={() => onNavigate(data?.favorites?.length ? 'favorites' : 'vehicles')}>{data?.favorites?.length ? 'Xem xe đã lưu' : 'Xem danh mục xe'} <ArrowRight size={16} /></button>
-      </section>
-    </div>
-  </>;
-}
-
-function Specs({ vehicle }) {
-  return <dl className="cp-specs">{specFields.map(([key, label]) => <div key={key}>
-    <dt>{label}</dt><dd>{vehicle.specs?.[key] || vehicle[key] || (key === 'charging_dc' ? vehicle.charging_time : null) || 'Đang cập nhật'}</dd>
-  </div>)}</dl>;
-}
-
-export function PortalVehicles({ savedOnly, favorites, onFavorite, onBooking, onExplore }) {
-  const [query, setQuery] = useState('');
-  const [segment, setSegment] = useState('');
-  const [needs, setNeeds] = useState('');
-  const [detail, setDetail] = useState(null);
-  const [selected, setSelected] = useState([]);
-  const [compare, setCompare] = useState(false);
-  const find = query.trim().toLocaleLowerCase('vi');
-  const list = VEHICLES.filter((item) => (!savedOnly || favorites.includes(item.model))
-    && (!segment || item.segment === segment) && (!needs || item.category === needs)
-    && (!find || `${item.model} ${item.name} ${item.segment}`.toLocaleLowerCase('vi').includes(find)));
-  const segments = [...new Set(VEHICLES.map((item) => item.segment))];
-
-  return <section>
-    <div className="cp-page-title"><h1>{savedOnly ? 'Xe quan tâm' : 'Khám phá xe VinFast'}</h1>
-      <p>{savedOnly ? 'Xem lại các mẫu xe bạn đã lưu.' : 'Tìm dòng xe phù hợp với nhu cầu của bạn.'}</p></div>
-    {!savedOnly && <div className="cp-filters">
-      <label className="cp-search"><Search size={18} /><input aria-label="Tìm dòng xe" placeholder="Tìm theo tên hoặc dòng xe" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
-      <select aria-label="Phân khúc" value={segment} onChange={(e) => setSegment(e.target.value)}><option value="">Mọi phân khúc</option>{segments.map((value) => <option key={value}>{value}</option>)}</select>
-      <select aria-label="Nhu cầu sử dụng" value={needs} onChange={(e) => setNeeds(e.target.value)}><option value="">Mọi nhu cầu sử dụng</option>{Object.entries(categories).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select>
-      <button className="cp-secondary" type="button" disabled={selected.length < 2} onClick={() => setCompare(true)}>So sánh ({selected.length}/3)</button>
-    </div>}
-    {list.length ? <div className="cp-vehicle-grid">{list.map((item) => {
-      const saved = favorites.includes(item.model);
-      return <article className="cp-panel cp-vehicle" key={item.id}>
-        <div className="cp-vehicle-image"><img src={vehicleImage(item)} alt={item.name} loading="lazy" />
-          <button className="cp-save" type="button" aria-pressed={saved} aria-label={`${saved ? 'Bỏ lưu' : 'Lưu'} ${item.model}`} onClick={() => onFavorite(item.model, !saved)}><Heart size={19} fill={saved ? 'currentColor' : 'none'} /></button>
-        </div>
-        <div className="cp-vehicle-copy"><span className="cp-eyebrow">{item.segment}</span><h2>{item.name}</h2>
-          <p>{item.tagline}</p>
-          <div className="cp-actions">
-            <button className="cp-secondary" type="button" onClick={() => setDetail(item)}>Xem chi tiết</button>
-            {savedOnly ? <button className="cp-link" type="button" onClick={() => onBooking('consultation', item.model)}>Đặt lịch tư vấn</button>
-              : <label className="cp-check"><input type="checkbox" checked={selected.includes(item.model)}
-                disabled={selected.length === 3 && !selected.includes(item.model)}
-                onChange={(e) => setSelected((old) => e.target.checked ? [...old, item.model] : old.filter((model) => model !== item.model))} /> So sánh</label>}
-          </div>
-        </div>
-      </article>;
-    })}</div> : <div className="cp-panel cp-empty"><CarFront size={28} /><p>{savedOnly ? 'Bạn chưa lưu mẫu xe nào.' : 'Chưa tìm thấy dòng xe phù hợp.'}</p>
-      {savedOnly && <button className="cp-primary" type="button" onClick={onExplore}>Khám phá xe</button>}
-    </div>}
-    <Modal isOpen={Boolean(detail)} onClose={() => setDetail(null)} title={detail?.name}>
-      {detail && <div className="cp-details">
-        <img src={vehicleImage(detail)} alt={detail.name} />
-        <p>{detail.description}</p><Specs vehicle={detail} />
-        <button className="cp-secondary" type="button" aria-pressed={favorites.includes(detail.model)} onClick={() => onFavorite(detail.model, !favorites.includes(detail.model))}>
-          <Heart size={17} /> {favorites.includes(detail.model) ? 'Bỏ lưu xe' : 'Quan tâm đến xe'}
-        </button>
-        {detail.highlights?.length > 0 && <ul>{detail.highlights.map((item) => <li key={item}>{item}</li>)}</ul>}
-        {!!pricing?.file_url && <a href={pricing.file_url} target="_blank" rel="noreferrer">Xem bảng giá VinFast · {pricing.effective_date}</a>}
-        <div className="cp-actions">
-          <button className="cp-primary" type="button" onClick={() => { setDetail(null); onBooking('test_drive', detail.model); }}>Đăng ký lái thử</button>
-          <button className="cp-secondary" type="button" onClick={() => { setDetail(null); onBooking('consultation', detail.model); }}>Đặt lịch tư vấn</button>
-        </div>
-      </div>}
-    </Modal>
-    <Modal isOpen={compare} onClose={() => setCompare(false)} title="So sánh dòng xe" maxWidth={920}>
-      <div className="cp-compare">{VEHICLES.filter((item) => selected.includes(item.model)).map((item) =>
-        <article key={item.model}><h3>{item.name}</h3><p>{item.segment}</p><Specs vehicle={item} /></article>
-      )}</div>
-    </Modal>
-  </section>;
-}
-
-export function PortalAppointments({ appointments, requests, advisor, target, onEdit, onCancel, onChat, onBooking }) {
+export function PortalAppointments({ appointments, requests, advisor, target, onEdit, onCancel, onChat, onBooking, onWithdraw }) {
   const [filter, setFilter] = useState('upcoming');
   const [detail, setDetail] = useState({ id: null, target: null });
   const detailId = detail.target === target ? detail.id : target?.appointmentId;
@@ -161,7 +29,8 @@ export function PortalAppointments({ appointments, requests, advisor, target, on
     <div className="cp-agenda-list">
       {items.map((item) => <article key={item.id} className="cp-panel cp-agenda-row">
         <span className="cp-square-icon"><CalendarDays size={21} /></span>
-        <div><h2>{item.title}</h2><p>{formatAppointment(item.starts_at)}{item.location && ` · ${item.location}`}</p></div>
+        <div><h2>{item.title}</h2><p>{formatAppointment(item.starts_at)}{item.location && ` · ${item.location}`}</p>
+          {advisor && <p>Tư vấn viên · {advisor}</p>}</div>
         <span className="cp-status" data-status={item.status}>{statusLabels[item.status] || 'Đang cập nhật'}</span>
         <button type="button" className="cp-link" onClick={() => selectDetail(item.id)}>Chi tiết <ArrowRight size={16} /></button>
       </article>)}
@@ -174,6 +43,7 @@ export function PortalAppointments({ appointments, requests, advisor, target, on
         <div><h3>{appointmentName(item.kind)} {item.model}</h3><p>{item.location || 'Chờ thống nhất địa điểm'} · Gửi lúc {formatAppointment(item.created_at)}</p>
           {item.preferred_day && <p>Mong muốn {/^\d{4}-\d{2}-\d{2}$/.test(item.preferred_day) ? item.preferred_day.split('-').reverse().join('/') : item.preferred_day}</p>}</div>
         <span className="cp-status" data-status={item.status}>{statusLabels[item.status]}</span>
+        {item.can_withdraw && <button className="cp-secondary" type="button" onClick={() => onWithdraw(item)}>Rút yêu cầu</button>}
       </article>)}
     </section>}
     <Modal isOpen={Boolean(selected)} onClose={() => selectDetail(null)} title={selected?.title}>
@@ -204,6 +74,7 @@ export function PortalProfile({ currentUser, profile, onSave, onPassword, onAvat
   const [name, setName] = useState(currentUser.display_name);
   const [email, setEmail] = useState(profile?.email || '');
   const [phone, setPhone] = useState(profile?.phone || '');
+  const [address, setAddress] = useState(profile?.address || '');
   const [needs, setNeeds] = useState(profile?.purchase_needs || '');
   const [password, setPassword] = useState({ current: '', next: '', repeat: '' });
   const [operation, setOperation] = useState('');
@@ -231,7 +102,7 @@ export function PortalProfile({ currentUser, profile, onSave, onPassword, onAvat
     setOperation(kind);
     try {
       if (kind === 'profile') {
-        await onSave(name.trim(), { email: email.trim() || null, phone: phone.replace(/\s+/g, '') || null, purchase_needs: needs.trim() || null });
+        await onSave(name.trim(), { email: email.trim() || null, phone: phone.replace(/\s+/g, '') || null, purchase_needs: needs.trim() || null, address: address.trim() || null });
         setNotice({ text: 'Đã lưu thông tin cá nhân.' });
       } else {
         if (password.next !== password.repeat) throw new Error('Mật khẩu mới và xác nhận phải trùng nhau.');
@@ -255,6 +126,7 @@ export function PortalProfile({ currentUser, profile, onSave, onPassword, onAvat
         <label>Họ và tên<input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} autoComplete="name" /></label>
         <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} autoComplete="email" /></label>
         <label>Số điện thoại<input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} autoComplete="tel" /></label>
+        <label>Địa chỉ<input value={address} onChange={(event) => setAddress(event.target.value)} maxLength={255} autoComplete="street-address" /></label>
         <label>Nhu cầu mua xe<textarea value={needs} onChange={(e) => setNeeds(e.target.value)} maxLength={500} rows={3} /></label>
         <button className="cp-primary" type="submit" disabled={Boolean(operation)}>{operation === 'profile' ? 'Đang lưu…' : 'Lưu thông tin'}</button>
       </form>
@@ -266,5 +138,6 @@ export function PortalProfile({ currentUser, profile, onSave, onPassword, onAvat
         <button className="cp-secondary" type="submit" disabled={Boolean(operation)}>{operation === 'password' ? 'Đang cập nhật…' : 'Đổi mật khẩu'}</button>
       </form>
     </div>
+    <section className="cp-panel cp-profile-notifications"><h2>Cài đặt thông báo</h2><NotificationPreferences kinds={['appointment', 'chat_message', 'advisor_changed', 'showroom_changed']} /></section>
   </section>;
 }

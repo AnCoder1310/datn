@@ -5,8 +5,8 @@ from uuid import uuid4
 
 import pytest
 
-from src.knowledge.pgvector_store import PgVectorStore
-from src.knowledge.schemas import ChunkMetadata, KnowledgeChunk
+from backend.app.knowledge.pgvector_store import PgVectorStore
+from backend.app.knowledge.schemas import ChunkMetadata, KnowledgeChunk
 
 
 def make_chunk(chunk_id: str, model: str) -> KnowledgeChunk:

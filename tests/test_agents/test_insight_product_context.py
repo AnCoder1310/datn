@@ -2,10 +2,10 @@
 
 from types import SimpleNamespace
 
-from src.agents.copilot.insights import build_complementary_insights, build_product_insights
-from src.agents.copilot.state import Citation
-from src.knowledge.chunking import chunk_document
-from src.knowledge.schemas import KnowledgeDocument
+from backend.app.agents.copilot.insights import build_complementary_insights, build_product_insights
+from backend.app.agents.copilot.state import Citation
+from backend.app.knowledge.chunking import chunk_document
+from backend.app.knowledge.schemas import KnowledgeDocument
 
 
 def document(identifier, model, kind, content, **overrides):

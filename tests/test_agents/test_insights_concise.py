@@ -1,7 +1,7 @@
 """Source cards preserve complete excerpts instead of selecting sentences by keywords."""
 
-from src.agents.copilot.insights import build_complementary_insights, build_product_insights
-from src.agents.copilot.state import Citation
+from backend.app.agents.copilot.insights import build_complementary_insights, build_product_insights
+from backend.app.agents.copilot.state import Citation
 
 
 def citation(text):

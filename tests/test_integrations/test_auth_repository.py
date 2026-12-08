@@ -9,9 +9,9 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import delete, event, select, update
 
-from src.integrations.auth_repository import SQLAuthRepository
-from src.models.auth import StoredSession
-from src.services.auth import AuthenticationRequiredError, AuthService
+from backend.app.integrations.auth_repository import SQLAuthRepository
+from backend.app.models.auth import StoredSession
+from backend.app.services.auth import AuthenticationRequiredError, AuthService
 
 
 @pytest.mark.asyncio
@@ -107,7 +107,7 @@ async def test_expiry_is_enforced_on_read_and_cleanup_runs_when_creating_a_sessi
 
 @pytest.mark.asyncio
 async def test_password_change_revokes_demo_password_and_stale_login(tmp_path):
-    from src.services.auth import InvalidCredentialsError
+    from backend.app.services.auth import InvalidCredentialsError
 
     repo = SQLAuthRepository(f"sqlite:///{tmp_path / 'auth.db'}")
     service = AuthService(repo)

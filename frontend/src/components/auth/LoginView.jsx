@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, BookOpen, CircleAlert, Eye, EyeOff, LoaderCircle, LockKeyhole, MessagesSquare, Sparkles, UserRound, X } from 'lucide-react';
-import { version } from '../../../package.json';
+import packageInfo from '../../../package.json';
 import './loginView.css';
 
 const benefits = [
@@ -79,21 +79,21 @@ export function LoginView({ onLogin, onRegisterCustomer }) {
     setVisible(false);
   }
 
-  return <main className="auth-entry">
+  return <main className="auth-entry" data-customer-register={register || undefined}>
     <aside className="auth-entry-image" aria-label="VinFast AI Sales">
       <img src="/login-suv-fog.png" alt="" fetchPriority="high" />
       <div className="auth-entry-caption">
-        <h2>Trợ lý AI cho tư vấn viên</h2>
-        <ul>
+        <h2>{register ? 'Khám phá xe điện VinFast' : 'Trợ lý AI cho tư vấn viên'}</h2>
+        {register ? <p>Lưu mẫu xe yêu thích, đặt lịch lái thử và trao đổi với tư vấn viên.</p> : <ul>
           {benefits.map(([Icon, label]) => <li key={label}><Icon size={18} aria-hidden="true" />{label}</li>)}
-        </ul>
+        </ul>}
       </div>
     </aside>
     <section className="auth-entry-panel" aria-labelledby="auth-entry-title">
       <div className="auth-entry-content">
         <div className="auth-entry-brand">
           <img src="/vinfast-official-logo.png?v=silver" alt="" width="46" height="40" />
-          <span>VinFast AI Sales</span>
+          <span>{register ? 'Cổng khách hàng VinFast' : 'VinFast AI Sales'}</span>
         </div>
         <header>
           <h1 id="auth-entry-title">{register ? 'Tạo tài khoản' : 'Đăng nhập'}</h1>
@@ -148,7 +148,7 @@ export function LoginView({ onLogin, onRegisterCustomer }) {
         </p>}
       </div>
       <footer className="auth-entry-footer">
-        <span>Phiên bản {version}</span>
+        <span>Phiên bản {packageInfo.version}</span>
         <div>
           <button type="button" onClick={() => setTopic('support')}>Hỗ trợ</button>
           <button type="button" onClick={() => setTopic('privacy')}>Bảo mật đăng nhập</button>

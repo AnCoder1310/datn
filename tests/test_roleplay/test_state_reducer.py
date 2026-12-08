@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import ConversationStage, RoleplayState, TerminationStatus
-from src.agents.roleplay.state_reducer import StateTransitionError, apply_turn_analysis
-from src.agents.roleplay.turn_analyzer import FactualClaim, TurnAnalysis
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import ConversationStage, RoleplayState, TerminationStatus
+from backend.app.agents.roleplay.state_reducer import StateTransitionError, apply_turn_analysis
+from backend.app.agents.roleplay.turn_analyzer import FactualClaim, TurnAnalysis
 
 SCENARIOS = Path("data/scenarios/scenarios.json")
 

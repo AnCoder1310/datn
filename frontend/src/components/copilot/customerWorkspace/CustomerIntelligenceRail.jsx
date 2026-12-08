@@ -106,7 +106,7 @@ export function CustomerIntelligenceRail({
   const [sectionsOpen, setSectionsOpen] = useState({
     overview: true,
     actions: true,
-    concerns: false,
+    concerns: true,
     timeline: false,
   });
 
@@ -121,7 +121,8 @@ export function CustomerIntelligenceRail({
   );
   const overdueTasks = pendingTasks.filter((t) => t.status !== 'needs_review' && timestamp(t.ends_at) <= now);
 
-  const concernsList = customer.concerns || [];
+  const concernsList = customer.concernItems || [];
+  const needsAnalysis = !customer.updatedAt || customer.pendingAnalysis > 0 || customer.requiresReanalysis;
   const eventsList = customer.events || [];
 
   return (
@@ -329,14 +330,24 @@ export function CustomerIntelligenceRail({
                 <div className="sw-overview-grid">
                   {/* CELL 1: XE QUAN TÂM */}
                   <div className="sw-overview-cell">
-                    <span className="sw-cell-label">Dòng xe quan tâm</span>
-                    <strong className="sw-cell-val is-accent">{customer.model || 'Chưa xác định'}</strong>
+                    {customer.model || !customer.mentionedModels?.length ? <>
+                      <span className="sw-cell-label">Dòng xe quan tâm</span>
+                      <strong className="sw-cell-val is-accent">{customer.model || 'Chưa ghi nhận'}</strong>
+                    </> : <>
+                      <span className="sw-cell-label">Xe khách nhắc trong tin nhắn</span>
+                      <div className="sw-profile-mentioned-models">
+                        {customer.mentionedModels.map(({ name, sourceMessageId }) => <button key={name}
+                          className="sw-source-jump-btn" type="button" title={`Xem tin nguồn ${name}`}
+                          onClick={() => onSourceClick(sourceMessageId)}>{name}</button>)}
+                      </div>
+                    </>}
                   </div>
 
                   {/* CELL 2: NGÂN SÁCH */}
                   <div className="sw-overview-cell">
                     <span className="sw-cell-label">Ngân sách dự kiến</span>
-                    <strong className="sw-cell-val">{customer.budget || 'Chưa xác định'}</strong>
+                    <strong className="sw-cell-val">{(!customer.budget || customer.budget === 'Chưa xác định')
+                      ? 'Chưa ghi nhận' : customer.budget}</strong>
                   </div>
 
                 </div>
@@ -455,17 +466,24 @@ export function CustomerIntelligenceRail({
             {sectionsOpen.concerns && (
               <div className="sw-rail-section-body">
                 {concernsList.length === 0 ? (
-                  <p className="sw-rail-empty-text">Chưa phát hiện băn khoăn hay trở ngại nào từ khách.</p>
+                  <p className="sw-rail-empty-text">
+                    {!customer.loaded ? 'Đang tải dữ liệu khách hàng.' : !customer.messageTotal
+                      ? 'Chưa có tin nhắn để ghi nhận băn khoăn.' : needsAnalysis
+                        ? 'Chưa có băn khoăn được ghi nhận. Chọn Phân tích để kiểm tra các tin nhắn mới.'
+                        : 'Phân tích hiện tại chưa ghi nhận băn khoăn hoặc câu hỏi đang mở.'}
+                  </p>
                 ) : (
                   <div className="sw-concerns-list">
-                    {concernsList.map((concern, idx) => (
-                      <div key={idx} className="sw-concern-card">
+                    {concernsList.map((concern) => (
+                      <div key={concern.text} className="sw-concern-card">
                         <div className="sw-concern-top">
                           <span className="sw-concern-dot" />
-                          <strong className="sw-concern-text">{concern}</strong>
+                          <strong className="sw-concern-text">{concern.text}</strong>
                         </div>
                         <div className="sw-concern-footer">
-                          <span className="sw-concern-status-tag">Cần tư vấn tháo gỡ</span>
+                          <span className="sw-concern-status-tag">{concern.type === 'objection' ? 'Cần tháo gỡ' : 'Cần trao đổi thêm'}</span>
+                          {concern.sourceMessageIds[0] && <button className="sw-source-jump-btn" type="button"
+                            onClick={() => onSourceClick(concern.sourceMessageIds[0])}>Xem tin nguồn</button>}
                         </div>
                       </div>
                     ))}

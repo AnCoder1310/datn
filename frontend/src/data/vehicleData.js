@@ -11,20 +11,7 @@ export function resolveVehicleImage(path) {
   if (path.startsWith('data:') || path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:')) {
     return path;
   }
-  const base = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL)
-    ? import.meta.env.BASE_URL
-    : './';
-  let cleanPath = path;
-  if (cleanPath.startsWith('./')) {
-    cleanPath = cleanPath.slice(2);
-  }
-  if (cleanPath.startsWith('/')) {
-    cleanPath = cleanPath.slice(1);
-  }
-  if (base === './' || base === '.') {
-    return `./${cleanPath}`;
-  }
-  return `${base.endsWith('/') ? base : base + '/'}${cleanPath}`;
+  return `/${path.replace(/^(?:\.\/|\/)/, '')}`;
 }
 
 export const MODEL_IMAGE_MAP = {

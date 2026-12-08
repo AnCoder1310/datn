@@ -1,4 +1,47 @@
+import { useState } from 'react';
+import { liveApi } from '../../api/liveApi';
+import { useLoad } from '../../hooks/useLoad';
 import { CloseIcon, CheckIcon, BellIcon } from '../common/Icons';
+
+const notificationTypes = {
+  appointment: 'Lịch hẹn', assignment: 'Bài luyện tập được giao', advisor_changed: 'Đổi tư vấn viên',
+  chat_message: 'Tin nhắn mới', lead_transferred: 'Bàn giao khách hàng', lead_unassigned: 'Khách hàng chờ phân công',
+  manager_notice: 'Thông báo từ quản lý', public_consultation: 'Yêu cầu tư vấn', public_test_drive: 'Yêu cầu lái thử',
+  roleplay_result: 'Kết quả luyện tập', showroom_changed: 'Đổi showroom',
+};
+
+export function NotificationPreferences({ kinds }) {
+  const preferences = useLoad(liveApi.notificationPreferences, 'notification-preferences');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function save(kind, enabled) {
+    setBusy(true);
+    setError('');
+    try {
+      await liveApi.saveNotificationPreference(kind, enabled);
+      preferences.setData(current => ({
+        muted: enabled ? current.muted.filter(type => type !== kind) : [...current.muted, kind],
+      }));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (preferences.status === 'loading') return <p role="status">Đang tải tùy chọn…</p>;
+  if (preferences.status === 'error') return <p role="alert">{preferences.error} <button type="button" onClick={preferences.reload}>Thử lại</button></p>;
+  return <fieldset className="showroom-members" disabled={busy}>
+    <legend>Loại thông báo nhận từ bây giờ</legend>
+    {Object.entries(notificationTypes).filter(([kind]) => !kinds || kinds.includes(kind)).map(([kind, label]) => <label key={kind}>
+      <input type="checkbox" checked={!preferences.data.muted.includes(kind)}
+        onChange={event => { void save(kind, event.target.checked); }} />
+      {label}
+    </label>)}
+    {error && <p role="alert">{error}</p>}
+  </fieldset>;
+}
 
 export function NotificationBell({ count, onOpen }) {
   return <button type="button" className="icon-badge-btn" onClick={onOpen} aria-label={count ? `Thông báo, ${count} chưa đọc` : 'Thông báo'} title="Thông báo">
@@ -7,9 +50,15 @@ export function NotificationBell({ count, onOpen }) {
   </button>;
 }
 
-export function NotificationDrawer({ isOpen, onClose, notifications, count, error, more, unreadOnly, onFilter, onRetry, onMore, onMarkAllRead, onSelectNotification }) {
+export function NotificationDrawer({ isOpen, onClose, notifications, count, error, more, unreadOnly, onFilter, onRetry, onMore, onMarkAllRead, onSelectNotification, onMarkUnread, onDismiss }) {
   if (!isOpen) return null;
+  return <OpenNotificationDrawer {...{ onClose, notifications, count, error, more, unreadOnly, onFilter, onRetry,
+    onMore, onMarkAllRead, onSelectNotification, onMarkUnread, onDismiss }} />;
+}
 
+function OpenNotificationDrawer({ onClose, notifications, count, error, more, unreadOnly, onFilter, onRetry, onMore,
+  onMarkAllRead, onSelectNotification, onMarkUnread, onDismiss }) {
+  const [editingPreferences, setEditingPreferences] = useState(false);
   return (
     <div
       style={{
@@ -68,14 +117,21 @@ export function NotificationDrawer({ isOpen, onClose, notifications, count, erro
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+          <button type="button" className="sw-text-button" aria-expanded={editingPreferences}
+            onClick={() => setEditingPreferences(open => !open)}>Tùy chọn thông báo</button>
+          {editingPreferences && <NotificationPreferences />}
           <button type="button" className="sw-text-button" aria-pressed={unreadOnly} onClick={() => onFilter(!unreadOnly)}>
             Chỉ hiện thông báo chưa đọc
           </button>
+          {!unreadOnly && notifications.some(item => item.read_at) && <button type="button" className="sw-text-button"
+            onClick={() => { if (window.confirm('Xóa tất cả thông báo đã đọc khỏi danh sách của bạn?')) onDismiss(); }}>
+            Xóa thông báo đã đọc
+          </button>}
           {error && <p role="alert">{error} <button type="button" onClick={() => onRetry()}>Thử lại</button></p>}
           {!error && !notifications.length && <p>Chưa có thông báo.</p>}
           {notifications.map((item) => (
+            <article key={item.id} style={{ marginBottom: 12 }}>
             <button type="button"
-              key={item.id}
               onClick={() => onSelectNotification(item)}
               style={{
                 width: '100%',
@@ -84,7 +140,6 @@ export function NotificationDrawer({ isOpen, onClose, notifications, count, erro
                 borderRadius: 10,
                 backgroundColor: item.read_at ? 'var(--color-surface)' : 'var(--color-primary-soft)',
                 border: item.read_at ? '1px solid var(--color-border)' : '1px solid var(--color-primary-border)',
-                marginBottom: 10,
                 cursor: 'pointer',
                 transition: 'all 0.2s',
               }}
@@ -98,6 +153,13 @@ export function NotificationDrawer({ isOpen, onClose, notifications, count, erro
               <p style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', lineHeight: 1.4, marginBottom: 8 }}>{item.body}</p>
               <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>{new Date(item.created_at).toLocaleString('vi-VN')}</span>
             </button>
+            <div className="showroom-actions">
+              {item.read_at && <button type="button" className="sw-text-button" onClick={() => onMarkUnread(item.id)}
+                aria-label={`Đánh dấu chưa đọc: ${item.title}`}>Đánh dấu chưa đọc</button>}
+              <button type="button" className="sw-text-button" onClick={() => onDismiss(item.id)}
+                aria-label={`Xóa thông báo: ${item.title}`}>Xóa</button>
+            </div>
+            </article>
           ))}
           {more && <button type="button" onClick={onMore}>Xem thêm thông báo</button>}
         </div>

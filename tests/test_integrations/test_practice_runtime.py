@@ -5,13 +5,13 @@ from typing import Any
 import pytest
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from src.agents.roleplay.customer_agent import CustomerModelOutput
-from src.agents.roleplay.evaluator import EvaluationDraft
-from src.agents.roleplay.prompts import TURN_ANALYZER_PROMPT_VERSION
-from src.agents.roleplay.scenario_loader import ScenarioRepository
-from src.agents.roleplay.state import RoleplayState
-from src.agents.roleplay.turn_analyzer import TurnAnalysis
-from src.integrations.practice_runtime import (
+from backend.app.agents.roleplay.customer_agent import CustomerModelOutput
+from backend.app.agents.roleplay.evaluator import EvaluationDraft
+from backend.app.agents.roleplay.prompts import TURN_ANALYZER_PROMPT_VERSION
+from backend.app.agents.roleplay.scenario_loader import ScenarioRepository
+from backend.app.agents.roleplay.state import RoleplayState
+from backend.app.agents.roleplay.turn_analyzer import TurnAnalysis
+from backend.app.integrations.practice_runtime import (
     SharedLLMCustomerModel,
     SharedLLMEvaluationModel,
     SharedLLMTurnAnalysisModel,
@@ -183,7 +183,7 @@ async def test_adapter_rejects_malformed_structured_output():
 
 
 def test_deterministic_fallback_greeting_does_not_trigger_next_step():
-    from src.integrations.practice_runtime import _deterministic_fallback
+    from backend.app.integrations.practice_runtime import _deterministic_fallback
     scenario = ScenarioRepository(SCENARIOS).get("SCENARIO_01_VF5_TAXI")
     analysis = _deterministic_fallback(
         TurnAnalysis,
@@ -197,7 +197,7 @@ def test_deterministic_fallback_greeting_does_not_trigger_next_step():
 
 
 def test_deterministic_fallback_first_turn_customer_opening_reply():
-    from src.integrations.practice_runtime import _deterministic_fallback
+    from backend.app.integrations.practice_runtime import _deterministic_fallback
     scenario = ScenarioRepository(SCENARIOS).get("SCENARIO_01_VF5_TAXI")
     output = _deterministic_fallback(
         CustomerModelOutput,
@@ -218,12 +218,89 @@ def test_deterministic_fallback_first_turn_customer_opening_reply():
     assert "Vios" in output.reply or "VF 5" in output.reply
 
 
+def test_voice_analysis_fallback_only_discloses_facts_when_asked():
+    from backend.app.integrations.practice_runtime import _deterministic_fallback
+
+    scenario = ScenarioRepository(SCENARIOS).get("SCENARIO_01_VF5_TAXI")
+    context = {"scenario": scenario.model_dump(mode="json"), "voice_turn": True}
+    offer = _deterministic_fallback(TurnAnalysis, {
+        **context, "advisor_message": "Em có thể tính riêng tiền sạc và tiền góp để anh dễ so với xe đang dùng.",
+    })
+    question = _deterministic_fallback(TurnAnalysis, {
+        **context, "advisor_message": "Anh thường chạy khoảng bao nhiêu cây số mỗi ngày ạ?",
+    })
+
+    assert offer.discovered_fact_ids == []
+    assert offer.resolved_objection_ids == []
+    assert question.discovered_fact_ids == ["daily_distance"]
+
+
+def test_customer_fallback_follow_up_requests_a_cost_breakdown():
+    from backend.app.integrations.practice_runtime import _deterministic_fallback
+
+    cost = "OBJ_VF5_BATTERY_VS_GAS"
+    scenario = ScenarioRepository(SCENARIOS).get("SCENARIO_01_VF5_TAXI")
+    hello = {"role": "advisor", "content": "Em sẽ tư vấn phương án đổi xe."}
+    question = {"role": "customer", "content": scenario.objections[0].objection_text}
+    proposal = {"role": "advisor", "content": "Em muốn tính cụ thể tổng chi phí mỗi tháng trước khi khuyên anh đổi xe."}
+    output = _deterministic_fallback(CustomerModelOutput, {
+        "scenario_id": scenario.scenario_id, "persona": scenario.persona,
+        "messages": [hello, question, proposal],
+        "focus_objection_id": cost, "spoken_concern_message_ids": {cost: "customer-message"},
+    })
+    assert output.raised_objection_id == cost
+    assert "bảng so sánh theo tháng" in output.reply
+    assert "tiền điện và tiền góp" in output.reply
+    assert question["content"] not in output.reply
+
+
+def test_budget_confirmation_stays_on_payment_after_a_price_quote():
+    from backend.app.agents.roleplay.customer_agent import CustomerModelOutput, VoiceCustomerModelOutput
+    from backend.app.integrations.practice_runtime import _deterministic_fallback
+    from backend.app.services.scenario_generator import ScenarioGeneratorService
+
+    scenario = ScenarioGeneratorService().generate_offline_template("Chị Quế muốn mua trả góp VF3, tài chính 10 nghìn VND")
+    price_quote = "giá vf3 bên em hiện tại là 300 triệu ạ"
+    confirmation = "chị đang có 10 nghìn à"
+    for voice_turn in (False, True):
+        context = {"scenario": scenario.model_dump(mode="json"), "voice_turn": voice_turn}
+        quote = _deterministic_fallback(TurnAnalysis, {**context, "advisor_message": price_quote})
+        confirm = _deterministic_fallback(TurnAnalysis, {**context, "advisor_message": confirmation})
+        assert "budget" not in quote.discovered_fact_ids
+        assert "budget" in confirm.discovered_fact_ids
+
+    rule = next(rule for rule in scenario.disclosure_rules if rule.fact_key == "budget")
+    context = {
+        "persona": scenario.persona,
+        "messages": [
+            {"role": "advisor", "content": "Em chào chị."},
+            {"role": "customer", "content": "Chị đang xem VF 3."},
+            {"role": "advisor", "content": price_quote},
+        ],
+    }
+    quote_reply = _deterministic_fallback(CustomerModelOutput, context)
+    assert "lăn bánh" in quote_reply.reply
+    assert "10 nghìn" not in quote_reply.reply
+
+    context["messages"].extend([
+        {"role": "customer", "content": rule.revealed_statement},
+        {"role": "advisor", "content": confirmation},
+    ])
+    context["revealed_statements"] = [{"fact_key": "budget", "statement": rule.revealed_statement}]
+    for schema in (CustomerModelOutput, VoiceCustomerModelOutput):
+        output = _deterministic_fallback(schema, context)
+        assert "10 nghìn VND" in output.reply
+        assert "chuẩn bị thêm" in output.reply
+        assert "lái thử" not in output.reply
+        assert output.accepted_next_step is False
+
+
 @pytest.mark.asyncio
 async def test_judge_batches_collect_each_criterion_without_crossing_contexts(monkeypatch):
     import asyncio
 
-    from src.agents.roleplay.evaluator import EvaluationBatch
-    from src.agents.roleplay.rubric_checks import rubric_context
+    from backend.app.agents.roleplay.evaluator import EvaluationBatch
+    from backend.app.agents.roleplay.rubric_checks import rubric_context
 
     selected = []
     all_batches_started = asyncio.Event()

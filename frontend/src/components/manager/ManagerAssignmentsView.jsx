@@ -7,6 +7,7 @@ import { useLoad } from '../../hooks/useLoad';
 import { managerApi } from '../../api/managerApi';
 import { practiceApi } from '../../api/practiceApi';
 import { AlertCircleIcon } from '../common/Icons';
+import { TrainingPlans } from '../roleplay/TrainingPlans';
 
 const STATUS = { assigned: 'Đã giao', in_progress: 'Đang luyện', completed: 'Hoàn thành' };
 
@@ -189,6 +190,7 @@ export function ManagerAssignmentsView({ onNavigateTab }) {
                   options: Object.entries(advisorNames).map(([value, label]) => ({ value, label })) },
               ]} />
           </section>
+          <TrainingPlans assignments={assignments} advisors={advisors} />
         </>
       )}
     </section>

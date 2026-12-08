@@ -176,8 +176,16 @@ async function setup(browser, role, width) {
 
     const manager = await setup(browser, 'manager', 390);
     const salesQueue = manager.page.getByRole('region', { name: 'Khách hàng cần xử lý' });
+    const transferOptions = '**/api/v1/sales-copilot/manager/customers/customer/transfer-options';
+    const emptyOptions = route => route.fulfill({ json: [] });
+    await manager.page.route(transferOptions, emptyOptions);
     await salesQueue.getByRole('button', { name: 'Bàn giao' }).click();
     const handover = manager.page.getByRole('dialog', { name: /Bàn giao khách hàng/ });
+    await handover.getByText('Chưa có tư vấn viên khác đủ điều kiện tiếp nhận khách hàng này.').waitFor();
+    assert.equal(await handover.getByRole('button', { name: 'Xác nhận bàn giao' }).count(), 0);
+    await handover.getByRole('button', { name: 'Đóng', exact: true }).click();
+    await manager.page.unroute(transferOptions, emptyOptions);
+    await salesQueue.getByRole('button', { name: 'Bàn giao' }).click();
     const advisorSelect = handover.getByLabel('Tư vấn viên tiếp nhận');
     assert.equal(await advisorSelect.getByRole('option', { name: 'Chưa đạt chuẩn' }).count(), 0);
     await advisorSelect.selectOption('advisor-2');

@@ -4,9 +4,9 @@ import os
 
 import pytest
 
-from src.config import get_settings
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.services.sales_conversation_service import SalesConversationService, extract_paragraphs_from_docx
+from backend.app.config import get_settings
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.services.sales_conversation_service import SalesConversationService, extract_paragraphs_from_docx
 
 
 @pytest.mark.skipif(not os.path.exists('data/message_sales.docx'), reason='Fixture data/message_sales.docx not found')

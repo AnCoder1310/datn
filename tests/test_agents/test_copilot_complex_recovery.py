@@ -5,21 +5,27 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.agents.copilot.context import context_fits, format_selected_context
-from src.agents.copilot.graph import copilot_agent
-from src.agents.copilot.model_io import _request_schema
-from src.agents.copilot.nodes import evidence
-from src.agents.copilot.nodes._shared import schedule_corrective
-from src.agents.copilot.state import GeneratedAnswer, IntakeDecision, Requirement, SearchPlan, StructuredGroundingReview
-from src.agents.copilot.tools import _make_hit
-from src.agents.copilot.validation.structured import (
+from backend.app.agents.copilot.context import context_fits, format_selected_context
+from backend.app.agents.copilot.graph import copilot_agent
+from backend.app.agents.copilot.model_io import _request_schema
+from backend.app.agents.copilot.nodes import evidence
+from backend.app.agents.copilot.nodes._shared import schedule_corrective
+from backend.app.agents.copilot.state import (
+    GeneratedAnswer,
+    IntakeDecision,
+    Requirement,
+    SearchPlan,
+    StructuredGroundingReview,
+)
+from backend.app.agents.copilot.tools import _make_hit
+from backend.app.agents.copilot.validation.structured import (
     bind_citation_dependencies,
     summarize_grounding_review,
     validate_grounding_review,
 )
-from src.config import get_settings
-from src.knowledge.index_readiness import load_snapshot
-from src.knowledge.source_context import source_context_chunks
+from backend.app.config import get_settings
+from backend.app.knowledge.index_readiness import load_snapshot
+from backend.app.knowledge.source_context import source_context_chunks
 from tests.test_agents.test_copilot_agentic import checked, generated, intake, offline, scripted  # noqa: F401
 from tests.test_agents.test_copilot_jev import hit, mock_provider, response, state
 from tests.test_agents.test_copilot_jev_bundles import chunk
@@ -69,7 +75,7 @@ def test_native_schema_limits_match_remaining_request_budget():
 
 
 def test_fallback_planning_keeps_all_goals_inside_remaining_budget():
-    from src.agents.copilot.nodes import planning
+    from backend.app.agents.copilot.nodes import planning
 
     requirements = [
         Requirement(requirement_id=f"R{i + 1}", description=f"{model}: {metric}", product_model=model, metric=metric)
@@ -430,7 +436,7 @@ def test_price_exception_table_is_never_mistaken_for_auxiliary_context():
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("offline")
 async def test_full_graph_repacks_without_planner_or_new_search(monkeypatch):
-    from src.agents.copilot.nodes import retrieval
+    from backend.app.agents.copilot.nodes import retrieval
     from tests.test_agents.test_copilot_agentic import hit as graph_hit
 
     monkeypatch.setattr(get_settings(), "copilot_evidence_selection_strategy", "rrf_context")

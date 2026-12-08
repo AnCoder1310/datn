@@ -7,6 +7,7 @@ import { TrainingTranscript } from './TrainingTranscript';
 import { EvaluationScorecard } from './EvaluationScorecard';
 import { HistoryModal } from './HistoryModal';
 import { AdvisorAssignmentsView } from './AdvisorAssignmentsView';
+import { TrainingPlans } from './TrainingPlans';
 import { AdvisorProgress } from './AdvisorProgress';
 import { PracticeHistory } from './PracticeHistory';
 import { useLiveEvent } from '../../realtime/useLiveEvent';
@@ -262,6 +263,7 @@ export function RoleplayView({ scenarios, scenarioStatus, onRetryScenarios, onOp
               onStart={(assignment) => requestStartScenario(assignment.scenario_id, assignment.assignment_id)}
             />
           </div>
+          <TrainingPlans assignments={assignmentsLoad.data || []} refreshToken={refreshToken} />
           <ScenarioCatalog
             scenarios={scenarios}
             onStartScenario={requestStartScenario}

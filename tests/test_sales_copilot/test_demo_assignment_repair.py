@@ -5,11 +5,11 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import create_engine, insert, select, update
 
+from backend.app.integrations.auth_repository import SQLAuthRepository
+from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository
+from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRepository
+from backend.app.services.sales_conversation_service import SalesConversationService
 from scripts.repair_sales_demo_assignments import DEMO_OWNER, OLD_OWNER, SEED_IDENTITIES, repair
-from src.integrations.auth_repository import SQLAuthRepository
-from src.integrations.copilot_sessions import SQLCopilotSessionsRepository
-from src.integrations.sales_copilot_repository import SQLSalesCopilotRepository
-from src.services.sales_conversation_service import SalesConversationService
 
 
 @pytest.fixture

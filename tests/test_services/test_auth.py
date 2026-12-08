@@ -2,9 +2,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from src.integrations.auth_repository import SQLAuthRepository
-from src.models.auth import AccountAlreadyExistsError, UserRole
-from src.services.auth import (
+from backend.app.integrations.auth_repository import SQLAuthRepository
+from backend.app.models.auth import AccountAlreadyExistsError, UserRole
+from backend.app.services.auth import (
     AuthenticationRequiredError,
     AuthService,
     InvalidCredentialsError,

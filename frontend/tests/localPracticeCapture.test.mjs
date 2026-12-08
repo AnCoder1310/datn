@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 
-const workletCode = readFileSync(new URL('../src/hooks/practiceMicrophone.worklet.js', import.meta.url), 'utf8');
+const workletCode = readFileSync(new URL('../public/worklets/practiceMicrophone.worklet.js', import.meta.url), 'utf8');
 
 function microphone() {
   let Worklet;

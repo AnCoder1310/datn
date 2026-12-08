@@ -1,21 +1,15 @@
-/** Render real JSX through Vite without a browser; live UI smoke is tracked separately. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const server = await createServer({ root, cacheDir: '.tmp/vite-ssr-tests', server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error' });
-const { CustomerKnowledgeTool } = await server.ssrLoadModule('/src/components/copilot/customerWorkspace/CustomerKnowledgeTool.jsx');
-const { CopilotView } = await server.ssrLoadModule('/src/components/copilot/CopilotView.jsx');
-const { KnowledgeView } = await server.ssrLoadModule('/src/components/knowledge/KnowledgeView.jsx');
-const { ConversationWorkspace } = await server.ssrLoadModule('/src/components/copilot/customerWorkspace/ConversationWorkspace.jsx');
-const { DraftReply, ConversationSummary } = await server.ssrLoadModule('/src/components/copilot/customerWorkspace/ConversationIntelligence.jsx');
-const { CustomerToolsDrawer, LeadStageEditor } = await server.ssrLoadModule('/src/components/copilot/customerWorkspace/CustomerToolsDrawer.jsx');
-const { toWorkspaceCustomer } = await server.ssrLoadModule('/src/components/copilot/customerWorkspace/workspaceData.js');
-test.after(() => server.close());
+import { CustomerKnowledgeTool } from '../src/components/copilot/customerWorkspace/CustomerKnowledgeTool.jsx';
+import { CopilotView } from '../src/components/copilot/CopilotView.jsx';
+import { KnowledgeView } from '../src/components/knowledge/KnowledgeView.jsx';
+import { ConversationWorkspace } from '../src/components/copilot/customerWorkspace/ConversationWorkspace.jsx';
+import { DraftReply, ConversationSummary } from '../src/components/copilot/customerWorkspace/ConversationIntelligence.jsx';
+import { CustomerToolsDrawer, LeadStageEditor } from '../src/components/copilot/customerWorkspace/CustomerToolsDrawer.jsx';
+import { toWorkspaceCustomer } from '../src/components/copilot/customerWorkspace/workspaceData.js';
 
 test('opening the knowledge library renders document entries without a stray PDF toolbar', () => {
   const html = renderToStaticMarkup(React.createElement(KnowledgeView));

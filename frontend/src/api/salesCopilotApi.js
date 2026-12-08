@@ -26,6 +26,7 @@ export const salesCopilotApi = {
   },
   getCustomerAppointments() { return request('/sales-copilot/customer/me/appointments'); },
   getCustomerPortal() { return request('/sales-copilot/customer/me/portal'); },
+  getCustomerVehicles() { return request('/sales-copilot/customer/me/vehicles'); },
   saveCustomerContact(values) { return mutate('/sales-copilot/customer/me/contact', { method: 'PATCH', body: JSON.stringify(values) }); },
   saveCustomerAvatar(file) { return request('/sales-copilot/customer/me/avatar', file
     ? { method: 'PUT', body: file, headers: { 'Content-Type': file.type } }
@@ -47,6 +48,7 @@ export const salesCopilotApi = {
   bookCustomerAppointment(values) { return mutate('/sales-copilot/customer/me/bookings', { method: 'POST', body: JSON.stringify(values) }); },
   rescheduleCustomerAppointment(id, values) { return mutate(`/sales-copilot/customer/me/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(values) }); },
   cancelCustomerAppointment(id) { return mutate(`/sales-copilot/customer/me/bookings/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
+  withdrawCustomerRequest(id) { return mutate(`/sales-copilot/customer/me/requests/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
   getIntelligence(id) { return request(`/sales-copilot/customers/${id}/intelligence`); },
   getAnalyzedSource(id, analysis, message) { return request(`/sales-copilot/customers/${id}/analyses/${analysis}/messages/${message}`); },
   historyChat(id, query) { return request(`/sales-copilot/customers/${id}/history-chat`, { method: 'POST', body: JSON.stringify({ query }), timeout: 0 }); },
@@ -136,6 +138,7 @@ export const salesCopilotApi = {
   async suggestTasksFromMessage(conversationId, messageId) {
     return request(`/sales-copilot/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/suggest-tasks`, {
       method: 'POST',
+      timeout: 120000,
     });
   },
 
