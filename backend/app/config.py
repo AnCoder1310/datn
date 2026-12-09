@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     # App
     app_name: str = "AI20K Agent"
     app_env: Literal["development", "production", "test"] = "development"
+    # Swagger UI, ReDoc and /openapi.json. Unset means: on everywhere except production.
+    api_docs_enabled: bool | None = None
     app_port: int = Field(default=8000, ge=1, le=65535)
     app_host: str = "0.0.0.0"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -271,6 +273,10 @@ class Settings(BaseSettings):
         if (self.llm_provider == "openai" or self.embedding_provider == "openai") and not self.openai_api_key:
             raise ValueError("OPENAI_API_KEY is required in production")
         return self
+
+    @property
+    def api_docs_public(self) -> bool:
+        return self.app_env != "production" if self.api_docs_enabled is None else self.api_docs_enabled
 
 
 @lru_cache

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { CustomerKnowledgeTool } from '../src/components/copilot/customerWorkspace/CustomerKnowledgeTool.jsx';
-import { renderInlineWithCitations } from '../src/components/copilot/markdownRenderer.jsx';
-import { groupCitations } from '../src/components/copilot/citationGroups.js';
+import { CustomerKnowledgeTool } from '../src/modules/advisor/components/copilot/customerWorkspace/CustomerKnowledgeTool.jsx';
+import { renderInlineWithCitations } from '../src/modules/advisor/components/copilot/markdownRenderer.jsx';
+import { groupCitations } from '../src/modules/advisor/components/copilot/citationGroups.js';
 const sources = [1, 2, 3, 4].map((number) => ({ citation_id: `C${number}`, document_id: 'price', title: 'Chính sách giá', version: '1', effective_from: '2026-01-01', content: `Đoạn ${number}` }));
 
 test('four chunks display as one document and one inline badge per reference cluster', () => {

@@ -1,5 +1,5 @@
-import Workspace from './_components/Workspace';
+import SignIn from './_components/SignIn';
 
 export default function HomePage() {
-  return <Workspace />;
+  return <SignIn />;
 }

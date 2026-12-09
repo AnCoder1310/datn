@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { CustomerKnowledgeTool } from '../src/components/copilot/customerWorkspace/CustomerKnowledgeTool.jsx';
-import { CopilotView } from '../src/components/copilot/CopilotView.jsx';
-import { KnowledgeView } from '../src/components/knowledge/KnowledgeView.jsx';
-import { ConversationWorkspace } from '../src/components/copilot/customerWorkspace/ConversationWorkspace.jsx';
-import { DraftReply, ConversationSummary } from '../src/components/copilot/customerWorkspace/ConversationIntelligence.jsx';
-import { CustomerToolsDrawer, LeadStageEditor } from '../src/components/copilot/customerWorkspace/CustomerToolsDrawer.jsx';
-import { toWorkspaceCustomer } from '../src/components/copilot/customerWorkspace/workspaceData.js';
+import { CustomerKnowledgeTool } from '../src/modules/advisor/components/copilot/customerWorkspace/CustomerKnowledgeTool.jsx';
+import { CopilotView } from '../src/modules/advisor/components/copilot/CopilotView.jsx';
+import { KnowledgeView } from '../src/modules/advisor/components/knowledge/KnowledgeView.jsx';
+import { ConversationWorkspace } from '../src/modules/advisor/components/copilot/customerWorkspace/ConversationWorkspace.jsx';
+import { DraftReply, ConversationSummary } from '../src/modules/advisor/components/copilot/customerWorkspace/ConversationIntelligence.jsx';
+import { CustomerToolsDrawer, LeadStageEditor } from '../src/modules/advisor/components/copilot/customerWorkspace/CustomerToolsDrawer.jsx';
+import { toWorkspaceCustomer } from '../src/modules/advisor/components/copilot/customerWorkspace/workspaceData.js';
 
 test('opening the knowledge library renders document entries without a stray PDF toolbar', () => {
   const html = renderToStaticMarkup(React.createElement(KnowledgeView));

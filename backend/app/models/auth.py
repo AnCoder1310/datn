@@ -128,3 +128,8 @@ class StoredSession(BaseModel):
     user_id: str = Field(min_length=1, max_length=120)
     created_at: datetime
     expires_at: datetime
+
+
+class UpdateProfileRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    display_name: str = Field(min_length=1, max_length=200)

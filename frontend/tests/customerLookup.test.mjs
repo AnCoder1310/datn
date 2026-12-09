@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { postCopilotStream } from '../src/api/copilotStream.js';
-import { lookupResultMessages, mergeLookupMessages } from '../src/components/copilot/customerWorkspace/lookupHistory.js';
+import { postCopilotStream } from '../src/shared/api/copilotStream.js';
+import { lookupResultMessages, mergeLookupMessages } from '../src/modules/advisor/components/copilot/customerWorkspace/lookupHistory.js';
 
 function responseFrom(chunks, { failAfter = false } = {}) {
   let index = 0;

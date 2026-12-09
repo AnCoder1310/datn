@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveClient, isLiveEvent } from '../src/realtime/client.js';
+import { LiveClient, isLiveEvent } from '../src/shared/realtime/client.js';
 
 const time = '2026-01-01T10:00:00Z';
 const event = (cursor, kind = 'notification.changed') => ({

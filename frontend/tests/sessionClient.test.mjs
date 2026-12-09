@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { request, SESSION_REJECTED_EVENT } from '../src/api/client.js';
+import { request, SESSION_REJECTED_EVENT } from '../src/shared/api/client.js';
 
 for (const status of [401, 403]) {
   test(`a protected request returning ${status} keeps its original identity and is never replayed`, async (t) => {

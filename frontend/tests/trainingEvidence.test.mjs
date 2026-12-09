@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evidenceMessage } from '../src/utils/trainingEvidence.js';
+import { evidenceMessage } from '../src/shared/utils/trainingEvidence.js';
 
 test('TR-01 links an exact quote to its message ID, including after messages are reordered', () => {
   const advisor = { message_id: 'advisor', content: 'Cho em hỏi anh chị chạy bao nhiêu km mỗi ngày?' };

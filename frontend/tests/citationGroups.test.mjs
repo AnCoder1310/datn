@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupCitations, inlineCitationGroups } from '../src/components/copilot/citationGroups.js';
+import { groupCitations, inlineCitationGroups } from '../src/modules/advisor/components/copilot/citationGroups.js';
 
 const sources = [
   { citation_id: 'C1', document_id: 'price', title: 'Chính sách giá', version: '1', effective_from: '2026-01-01', content: 'Giá A' },

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 const baseConfig = {
   turbopack: { root: fileURLToPath(new URL('.', import.meta.url)) },
-  allowedDevOrigins: ['127.0.0.1'],
+  allowedDevOrigins: ['127.0.0.1', '*.ngrok-free.app', '*.ngrok-free.dev', '*.ngrok.app'],
   env: {
     NEXT_PUBLIC_STANDALONE_COPILOT_ENABLED:
       env.NEXT_PUBLIC_STANDALONE_COPILOT_ENABLED ?? env.VITE_STANDALONE_COPILOT_ENABLED ?? 'false',

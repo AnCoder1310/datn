@@ -82,9 +82,9 @@ class AuthService:
         normalized_username = username.strip().casefold()
         normalized_name = display_name.strip()
         if not normalized_username or not normalized_name:
-            raise ValueError("user identity fields must not be blank")
+            raise ValueError("Tên đăng nhập và tên hiển thị không được để trống.")
         if len(password) < 12:
-            raise ValueError("password must contain at least 12 characters")
+            raise ValueError("Mật khẩu phải có ít nhất 12 ký tự.")
         salt = secrets.token_bytes(16)
         user = StoredUser(
             user_id=str(uuid4()),
@@ -194,12 +194,12 @@ class AuthService:
 
     async def change_password(self, user: AuthenticatedUser, current_password: str, new_password: str) -> None:
         if not 12 <= len(new_password) <= 1024:
-            raise ValueError("New password must contain 12 to 1024 characters")
+            raise ValueError("Mật khẩu mới phải có từ 12 đến 1024 ký tự.")
         stored = await self._repository.user_by_username(user.username)
         if stored is None or not await self._run_password_work(self._password_matches, stored, current_password):
             raise InvalidCredentialsError("invalid current password")
         if hmac.compare_digest(current_password.encode("utf-8"), new_password.encode("utf-8")):
-            raise ValueError("New password must differ from current password")
+            raise ValueError("Mật khẩu mới phải khác mật khẩu hiện tại.")
         salt = secrets.token_bytes(16)
         password_hash = await self._encode_password(new_password, salt)
         changed = await self._repository.update_password(

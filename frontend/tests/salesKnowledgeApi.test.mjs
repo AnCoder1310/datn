@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { salesKnowledgeApi } from '../src/api/salesKnowledgeApi.js';
+import { salesKnowledgeApi } from '../src/modules/advisor/api/salesKnowledgeApi.js';
 
 test('knowledge request carries only the sales question, with no customer or client session', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url, options) => {

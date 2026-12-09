@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dateKey, localInput, toUTC, mondayOf, addDays, layoutDay, taskState, waitingDuration } from '../src/components/copilot/agenda/agendaData.js';
+import { dateKey, localInput, toUTC, mondayOf, addDays, layoutDay, taskState, waitingDuration } from '../src/modules/advisor/components/copilot/agenda/agendaData.js';
 
 test('Vietnam scheduling is independent of the browser timezone and starts the week on Monday', () => {
   assert.equal(localInput('2026-10-15T17:30:00Z'), '2026-10-16T00:30');

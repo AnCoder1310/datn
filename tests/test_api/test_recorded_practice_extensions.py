@@ -96,7 +96,13 @@ class StubPracticeWithScenarioRepo:
 
 
 @pytest.mark.asyncio
-async def test_management_extensions_flow(tmp_path):
+async def test_management_extensions_flow(tmp_path, monkeypatch):
+    # The scenario generator calls an LLM. Model the provider boundary as unavailable so this flow
+    # exercises the documented offline template, never a real provider call.
+    def provider_unavailable(**_kwargs):
+        raise ValueError("API key for LLM provider openrouter is not configured")
+
+    monkeypatch.setattr("backend.app.services.scenario_generator.get_llm", provider_unavailable)
     records = SQLPracticeRecordsRepository(f"sqlite:///{tmp_path / 'records.db'}")
     audit_repo = SQLSalesAuditRepository(f"sqlite:///{tmp_path / 'records.db'}")
     audit_service = SalesAuditService(audit_repo)

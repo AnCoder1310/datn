@@ -1,0 +1,79 @@
+# =================================================================
+# Oracle Cloud ARM64 overlay for docker-compose.prod.yml (staging)
+#
+#   docker compose --env-file .env.oracle \
+#     -f docker-compose.prod.yml -f docker-compose.oracle.yml up -d
+#
+# What it changes on top of docker-compose.prod.yml:
+#   - backend/frontend run prebuilt linux/arm64 images from GHCR, pinned to a Git SHA;
+#     the build sections are removed so nothing is built on the VM.
+#   - Cloudflare Tunnel (cloudflared) is the only way in; no port is published.
+#   - PostgreSQL sits on an internal network with no Internet access; the backend joins
+#     both networks; Caddy (frontend) and cloudflared only see the app network.
+#   - The RAG index manifests live in a named volume, so recreating the backend keeps them.
+#
+# Needs Docker Compose >= 2.24.4 for the !reset / !override tags; check with `docker compose version`.
+# =================================================================
+
+name: ai-sale-oracle
+
+services:
+  postgres:
+    networks: !override
+      - data
+
+  backend:
+    image: ${IMAGE_REGISTRY:?Set IMAGE_REGISTRY (e.g. ghcr.io/<owner>)}/ai-sale-backend:${IMAGE_TAG:?Set IMAGE_TAG to the Git SHA of the image}
+    build: !reset null
+    pull_policy: missing
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-openrouter}
+      PRACTICE_JUDGE_PROVIDER: ${PRACTICE_JUDGE_PROVIDER:-openrouter}
+      PRACTICE_JUDGE_MODEL: ${PRACTICE_JUDGE_MODEL:-deepseek/deepseek-v3.2}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-45}
+      PRACTICE_CALL_BACKEND: ${PRACTICE_CALL_BACKEND:-openai}
+    volumes:
+      # The image creates this directory empty and owned by appuser (Dockerfile), so the
+      # named volume starts empty with the right owner and hides nothing from the image.
+      - rag_manifests:/app/data/index_manifests
+    networks: !override
+      - app_network
+      - data
+
+  frontend:
+    image: ${IMAGE_REGISTRY:?Set IMAGE_REGISTRY (e.g. ghcr.io/<owner>)}/ai-sale-frontend:${IMAGE_TAG:?Set IMAGE_TAG to the Git SHA of the image}
+    build: !reset null
+    pull_policy: missing
+    ports: !reset []
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: always
+    networks:
+      - app_network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  app_network:
+    ipam:
+      config:
+        - subnet: ${APP_NETWORK_SUBNET:-10.88.10.0/24}
+  data:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${DATA_NETWORK_SUBNET:-10.88.20.0/24}
+
+volumes:
+  rag_manifests:

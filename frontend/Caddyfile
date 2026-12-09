@@ -22,6 +22,27 @@
         reverse_proxy {$BACKEND_UPSTREAM}
     }
 
+    # Security headers for every response, set after the backend answers (defer) so proxied API
+    # responses are not sent twice. Next.js static export needs inline bootstrap scripts and inline
+    # style attributes. Maps are embedded from Google; images, media and workers are same-origin or blob.
+    header {
+        defer
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=()"
+        Cross-Origin-Opener-Policy "same-origin"
+        -Server
+    }
+    @pages not path /api/*
+    header @pages {
+        defer
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://{host} wss://{host}; media-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'self' https://www.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    }
+    # HSTS only when the TLS-terminating proxy in front of Caddy says the request came over HTTPS.
+    @https header X-Forwarded-Proto https
+    header @https Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
     @static path /_next/static/*
     header @static Cache-Control "public, max-age=31536000, immutable"
 

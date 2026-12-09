@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.app.agents.copilot.graph import copilot_agent  # noqa: F401 - compatibility for existing integrations
 from backend.app.agents.copilot.runtime import bounded_io
+from backend.app.core.permissions import current_copilot_user, knowledge_admin  # noqa: F401 - re-exported
 from backend.app.integrations.copilot_sessions import CopilotSessionNotFoundError
 from backend.app.knowledge.chunking import chunk_document
 from backend.app.knowledge.index_readiness import load_snapshot
@@ -22,9 +23,7 @@ from backend.app.knowledge.publication import (
     publication_policy_type,
 )
 from backend.app.knowledge.validity import today_in_vietnam
-from backend.app.models.auth import UserRole
 from backend.app.models.copilot import CopilotQueryRequest, CopilotQueryResponse, SalesKnowledgeQueryRequest
-from backend.app.observability import span
 from backend.app.services.copilot_query import (  # noqa: F401 - public compatibility
     advisor_lookup_history,
     query_copilot,
@@ -33,21 +32,6 @@ from backend.app.services.copilot_query import (  # noqa: F401 - public compatib
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/copilot", tags=["Copilot"])
-
-async def current_copilot_user(request: Request):
-    with span("authentication"):
-        identity = await request.app.state.current_user(request)
-        if identity.role != UserRole.ADVISOR:
-            raise HTTPException(status_code=403, detail="Chỉ tư vấn viên được sử dụng Copilot.")
-        return identity
-
-
-async def knowledge_admin(request: Request):
-    identity = await request.app.state.current_user(request)
-    if identity.role != UserRole.MANAGER:
-        raise HTTPException(403, "Chỉ quản trị viên được quản lý kho tri thức.")
-    return identity
-
 
 async def _knowledge_snapshot(request):
     try:

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copilotApi } from '../src/api/copilotApi.js';
+import { copilotApi } from '../src/modules/advisor/api/copilotApi.js';
 
 test('sends owned session, explicit empty context, date and domain', async () => {
   const original = globalThis.fetch;

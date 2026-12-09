@@ -8,12 +8,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.app.agents.copilot.runtime import CopilotAdmission, bounded_io
 from backend.app.api.auth import CurrentUserDependency, build_auth_service, create_auth_router
 from backend.app.api.copilot import router as copilot_router
-from backend.app.api.practice_errors import PracticeAPIError, practice_exception_handler
 from backend.app.api.recorded_practice import create_recorded_practice_routers
 from backend.app.api.routes import router as agent_router
 from backend.app.api.sales_copilot import router as sales_copilot_router
 from backend.app.api.system import router as system_router
 from backend.app.config import get_settings
+from backend.app.core.security_headers import SecurityHeadersMiddleware
 from backend.app.integrations.audit_repository import SQLSalesAuditRepository
 from backend.app.integrations.copilot_sessions import SQLCopilotSessionsRepository
 from backend.app.integrations.practice_persistence import SQLCheckpointRepository
@@ -23,6 +23,7 @@ from backend.app.integrations.sales_copilot_repository import SQLSalesCopilotRep
 from backend.app.integrations.voice_usage import SQLVoiceUsageRepository
 from backend.app.knowledge.publication import KnowledgePublication
 from backend.app.knowledge.retrieval_service import get_retrieval_service
+from backend.app.modules.shared.practice_errors import PracticeAPIError, practice_exception_handler
 from backend.app.observability import CopilotTelemetryMiddleware, TelemetryService, configure_logging
 from backend.app.realtime.api import router as live_router
 from backend.app.realtime.chat import ChatAccess
@@ -95,11 +96,15 @@ async def lifespan(app: FastAPI):
         logger.info("Application shutdown")
 
 
+_docs_public = get_settings().api_docs_public
 app = FastAPI(
     title="AI20K Agent",
     description="AI Agent built with LangGraph",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if _docs_public else None,
+    redoc_url="/redoc" if _docs_public else None,
+    openapi_url="/openapi.json" if _docs_public else None,
 )
 
 app.add_exception_handler(PracticeAPIError, practice_exception_handler)
@@ -107,6 +112,7 @@ app.add_exception_handler(PracticeAPIError, practice_exception_handler)
 settings = get_settings()
 app.state.copilot_telemetry = TelemetryService(settings)
 app.add_middleware(CopilotTelemetryMiddleware, service=app.state.copilot_telemetry)
+app.add_middleware(SecurityHeadersMiddleware, enable_hsts=settings.app_env == "production" or settings.auth_cookie_secure)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins.split(","),

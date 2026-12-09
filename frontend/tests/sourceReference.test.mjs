@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verifySourceReference, sourceHighlight } from '../src/components/knowledge/sourceReference.js';
+import { verifySourceReference, sourceHighlight } from '../src/modules/advisor/components/knowledge/sourceReference.js';
 
 const document = { document_id: 'price', version: '1', effective_date: '2026-01-01', content: 'Đầu văn bản. Giá 278 triệu. Cuối văn bản.' };
 const reference = { document_id: 'price', version: '1', effective_from: '2026-01-01', chunks: [{ excerpt: 'Giá 278 triệu.' }] };

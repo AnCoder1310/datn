@@ -3,13 +3,29 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import UTC, datetime
 from threading import Lock
 from typing import Any
 
-from sqlalchemy import Column, DateTime, MetaData, String, Table, Text, create_engine, insert, select, update
+from sqlalchemy import Column, DateTime, MetaData, String, Table, Text, create_engine, event, insert, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
+
+
+@event.listens_for(Engine, "connect")
+def _enforce_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
+    """SQLite ignores FOREIGN KEY constraints unless each connection opts in; PostgreSQL always enforces them.
+
+    Every repository builds its engine from ``normalize_database_url`` in this module, so the hook is
+    registered before any engine opens a connection. Other databases are left untouched.
+    """
+    if isinstance(dbapi_connection, sqlite3.Connection):
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA foreign_keys=ON")
+        finally:
+            cursor.close()
 
 
 def normalize_database_url(database_url: str) -> str:

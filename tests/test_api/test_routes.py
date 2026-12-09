@@ -55,8 +55,8 @@ async def test_copilot_and_source_routes_require_authentication_on_application(c
 
     assert query.status_code == 401
     assert source.status_code == 401
-    assert query.json() == {"detail": "Authentication required."}
-    assert source.json() == {"detail": "Authentication required."}
+    assert query.json() == {"detail": "Vui lòng đăng nhập để tiếp tục."}
+    assert source.json() == {"detail": "Vui lòng đăng nhập để tiếp tục."}
 
 
 @pytest.mark.asyncio

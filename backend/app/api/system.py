@@ -16,5 +16,5 @@ async def ready(request: Request):
     try:
         await bounded_io(request.app.state.copilot_readiness, 20)
     except Exception as exc:
-        raise HTTPException(status_code=503, detail="Copilot index is not ready") from exc
+        raise HTTPException(status_code=503, detail="Kho tri thức Copilot chưa sẵn sàng. Vui lòng thử lại sau.") from exc
     return {"status": "ready"}

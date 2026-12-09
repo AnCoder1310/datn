@@ -51,7 +51,7 @@ async def test_login_me_logout_cookie_flow(tmp_path):
             json={"username": "advisor.one", "password": "wrong password"},
         )
         assert rejected.status_code == 401
-        assert rejected.json() == {"detail": "Invalid username or password."}
+        assert rejected.json() == {"detail": "Tên đăng nhập hoặc mật khẩu không đúng."}
 
         login = await client.post(
             "/api/v1/auth/login",
@@ -193,7 +193,7 @@ async def test_login_cooldown_is_scoped_and_ignores_untrusted_headers(tmp_path):
         for attempt in range(8):
             response = await client.post(path, json=bad_login, headers={"X-Forwarded-For": f"198.51.100.{attempt}"})
             assert response.status_code == 401
-            assert response.json() == {"detail": "Invalid username or password."}
+            assert response.json() == {"detail": "Tên đăng nhập hoặc mật khẩu không đúng."}
         limited = await client.post(path, json=bad_login)
         assert limited.status_code == 429
         assert 0 < int(limited.headers["Retry-After"]) <= 300

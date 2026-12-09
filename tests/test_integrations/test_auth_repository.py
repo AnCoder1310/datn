@@ -123,7 +123,7 @@ async def test_password_change_revokes_demo_password_and_stale_login(tmp_path):
             await service.login(user.username, password)
     with pytest.raises(AuthenticationRequiredError):
         await service.current_user(token)
-    with pytest.raises(ValueError, match="differ"):
+    with pytest.raises(ValueError, match="phải khác mật khẩu hiện tại"):
         await service.change_password(user, replacement, replacement)
 
     now = datetime.now(UTC)

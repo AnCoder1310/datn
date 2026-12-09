@@ -12,7 +12,7 @@ from backend.app.agents.roleplay.graph import (
 )
 from backend.app.agents.roleplay.scenario_loader import ScenarioSummary
 from backend.app.agents.roleplay.state_reducer import StateTransitionError
-from backend.app.api.practice_errors import PracticeAPIError, PracticeRoute, session_conflict
+from backend.app.modules.shared.practice_errors import PracticeAPIError, PracticeRoute, session_conflict
 from backend.app.services.practice import (
     PracticeResultView,
     PracticeService,

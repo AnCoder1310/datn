@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copilotApi } from '../src/api/copilotApi.js';
+import { copilotApi } from '../src/modules/advisor/api/copilotApi.js';
 
 test('queryStream throws error if stream terminates before receiving final event', async () => {
   const original = globalThis.fetch;

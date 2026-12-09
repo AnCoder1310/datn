@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { createSalesLookupStore } from '../src/components/copilot/customerWorkspace/customerLookupStore.js';
-import { salesCopilotApi } from '../src/api/salesCopilotApi.js';
-import { lookupResultMessages } from '../src/components/copilot/customerWorkspace/lookupHistory.js';
+import { createSalesLookupStore } from '../src/modules/advisor/components/copilot/customerWorkspace/customerLookupStore.js';
+import { salesCopilotApi } from '../src/modules/advisor/api/salesCopilotApi.js';
+import { lookupResultMessages } from '../src/modules/advisor/components/copilot/customerWorkspace/lookupHistory.js';
 
 const empty = { session_id: null, messages: [], next_before_seq: null };
 const result = { request_id: 'request-first', session_id: 'session-first', status: 'answered', answer: 'Giá xe đã xác minh [C1].', citations: [{ citation_id: 'C1', chunk_id: 'vf5_4' }] };

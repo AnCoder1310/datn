@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendDraft, filterCustomers, mergeMessages, taskCounts, taskGroups, timestamp, toWorkspaceCustomer } from '../src/components/copilot/customerWorkspace/workspaceData.js';
-import { readWorkspaceState } from '../src/components/copilot/customerWorkspace/workspaceStorage.js';
+import { appendDraft, filterCustomers, mergeMessages, taskCounts, taskGroups, timestamp, toWorkspaceCustomer } from '../src/modules/advisor/components/copilot/customerWorkspace/workspaceData.js';
+import { readWorkspaceState } from '../src/modules/advisor/components/copilot/customerWorkspace/workspaceStorage.js';
 
 const item = { conversation_id: 'conv-1', customer_id: 'customer-1', customer_name: 'Anh Tuấn', phone: '0900000001', lead_stage: 'considering', interested_models: ['VF 6'], pending_tasks_count: 2 };
 

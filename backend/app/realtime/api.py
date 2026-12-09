@@ -168,7 +168,7 @@ async def recover(request: Request, after: int = Query(ge=0, le=9007199254740991
 async def customer_chat_home(request: Request):
     user = await get_user(request)
     if user.role != "customer":
-        raise HTTPException(403, "Customer access required.")
+        raise HTTPException(403, "Chức năng này chỉ dành cho tài khoản khách hàng.")
     repo = request.app.state.sales_copilot_repository
     def find():
         with repo.engine.connect() as conn:
@@ -232,7 +232,7 @@ async def update_receipt(conversation_id: str, body: Receipt, request: Request):
 async def live_health(request: Request):
     hub = request.app.state.live_hub
     if not hub.relay_healthy:
-        raise HTTPException(503, "Live SQL relay unavailable.")
+        raise HTTPException(503, "Kênh cập nhật trực tiếp tạm thời không khả dụng.")
     return {"status": "ok", "redis": "connected" if hub.broker_healthy else
             "degraded" if hub.redis_url else "disabled"}
 

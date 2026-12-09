@@ -6,7 +6,8 @@ import '../styles/colors.css';
 import '../styles/globals.css';
 import '../styles/workspace.css';
 import '../styles/design-system.css';
-import '../components/manager/managerShowrooms.css';
+import '../modules/admin/components/managerShowrooms.css';
+import { SessionProvider } from '../shared/session/SessionProvider';
 
 export const metadata = {
   title: 'VinFast AI Sales Coach | Nền tảng Đào tạo Bán hàng VinFast',
@@ -18,7 +19,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="vi">
       {/* Browser extensions can add attributes to the body before hydration. */}
-      <body suppressHydrationWarning>{children}</body>
+      <body suppressHydrationWarning><SessionProvider>{children}</SessionProvider></body>
     </html>
   );
 }

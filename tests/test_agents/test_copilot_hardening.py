@@ -176,3 +176,48 @@ async def test_context_keeps_sparse_price_evidence():
 
     selected = nodes._merge_evidence({}, [*product_hits, price_hit])
     assert "price-list" in {item["document_id"] for item in selected}
+
+
+def _provider_failure(cause, *, kind=None):
+    async def broken_graph(state, **kwargs):
+        state["runtime"].events.append({"node": "analyze_and_route", "error_type": type(cause).__name__,
+                                        "failure_kind": "provider", "provider_status": None,
+                                        "provider_error_kind": kind, "llm": True})
+        raise CopilotDependencyError("analyze_and_route unavailable") from cause
+    return broken_graph
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause, kind", [
+    (TimeoutError("provider took too long"), None),
+    (TimeoutError("provider took too long"), "timeout"),
+    (RuntimeError("slow"), "timeout"),
+])
+async def test_provider_timeout_is_an_error_not_a_degraded_answer(monkeypatch, cause, kind):
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", _provider_failure(cause, kind=kind))
+    with pytest.raises(HTTPException) as failure:
+        await query_copilot(CopilotQueryRequest(query="Giá VF3 bao nhiêu?"), snapshot=load_snapshot(), request_id="b" * 32)
+    assert failure.value.status_code == 503
+    assert "thử lại" in failure.value.detail
+
+
+@pytest.mark.asyncio
+async def test_openai_timeout_counts_as_timeout_even_though_it_is_a_connection_error(monkeypatch):
+    from openai import APITimeoutError
+
+    cause = APITimeoutError(request=Request("POST", "https://provider.invalid/v1/chat"))
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", _provider_failure(cause))
+    with pytest.raises(HTTPException) as failure:
+        await query_copilot(CopilotQueryRequest(query="Giá VF3 bao nhiêu?"), snapshot=load_snapshot(), request_id="c" * 32)
+    assert failure.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_provider_connection_refused_shows_labelled_source_excerpts(monkeypatch):
+    cause = APIConnectionError(request=Request("POST", "https://provider.invalid/v1/chat"))
+    monkeypatch.setattr("backend.app.api.copilot.copilot_agent.ainvoke", _provider_failure(cause))
+    result = await query_copilot(CopilotQueryRequest(query="Giá VF3 bao nhiêu?"), snapshot=load_snapshot(), request_id="d" * 32)
+    # Never presented as a normal answer: the status, reason and the gap all say the AI is down.
+    assert result.status == "partial" and result.reason_code == "retrieval_degraded"
+    assert any("Dịch vụ AI đang gián đoạn" in gap for gap in result.missing_information)
+    assert result.citations and all(c.excerpt for c in result.citations)

@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from fastapi import BackgroundTasks, HTTPException
 from fastapi.responses import StreamingResponse
-from openai import APIConnectionError
+from openai import APIConnectionError, APITimeoutError
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.agents.copilot.graph import copilot_agent
@@ -134,10 +134,19 @@ async def query_copilot(
                 }
             },
         )
-        provider_unavailable = provider_status in {429, 500, 502, 503, 504} or (
-            failure.get("failure_kind") == "provider"
-            and (isinstance(cause, (APIConnectionError, OSError, TimeoutError))
-                 or failure.get("provider_error_kind") in {"server", "rate_limit_exceeded", "provider_unavailable", "timeout"})
+        # Verbatim, dated corpus excerpts (status "partial", reason "retrieval_degraded") are shown only
+        # when the provider itself said it is unavailable. A timeout means the request's time budget is
+        # already spent: the advisor gets a 503 / stream "error" to retry instead of a late answer.
+        timed_out = isinstance(cause, (TimeoutError, APITimeoutError)) or isinstance(exc, TimeoutError) or (
+            failure.get("provider_error_kind") == "timeout"
+        )
+        provider_unavailable = not timed_out and (
+            provider_status in {429, 500, 502, 503, 504}
+            or (
+                failure.get("failure_kind") == "provider"
+                and (isinstance(cause, (APIConnectionError, ConnectionError))
+                     or failure.get("provider_error_kind") in {"server", "rate_limit_exceeded", "provider_unavailable"})
+            )
         )
         if provider_unavailable and runtime is not None:
             try:

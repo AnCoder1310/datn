@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizeSearch, tablePagination, tableRows, visibleTableColumns } from '../src/components/common/dataTableModel.js';
+import { normalizeSearch, tablePagination, tableRows, visibleTableColumns } from '../src/shared/components/common/dataTableModel.js';
 
 const columns = [
   { id: 'name', value: row => row.name, required: true },
