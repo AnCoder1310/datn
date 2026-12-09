@@ -74,6 +74,8 @@ def test_repeated_sourced_policy_conflict_leads_to_skepticism():
 async def test_stream_cancellation_keeps_next_speaker_independent():
     import asyncio
 
+    pytest.importorskip("av", reason="PyAV is only installed with the local voice extras")
+
     class Model:
         voices = []
 
